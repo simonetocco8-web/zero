@@ -10,6 +10,6 @@ trait AdditiveRefreshDatabase
 
     protected function migrateDatabases()
     {
-        $this->artisan('migrate', ['--force' => true]);
+        $this->migrateWithFreePlan();
     }
 }

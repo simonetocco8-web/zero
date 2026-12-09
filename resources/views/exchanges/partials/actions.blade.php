@@ -1,6 +1,8 @@
 <div class="mt-4 space-y-4">
     <div class="flex flex-wrap gap-3" data-primary-actions>
-        @if($canAccept)
+        @if($canAccept && !$version->hasCurrentCommercialTerms())
+            <p>Crea una controproposta per applicare le nuove condizioni di commissione e spedizione.</p>
+        @elseif($canAccept)
             <form method="POST" action="{{ route('retailer.exchanges.accept', $exchange) }}">@csrf<input type="hidden" name="version_id" value="{{ $version->id }}"><input type="hidden" name="summary_hash" value="{{ $version->summary_hash }}"><x-button type="submit" :disabled="$version->difference_cents === 0 && $version->payment_provisional">Accetta versione {{ $version->number }}</x-button></form>
         @endif
         @if($canPay)

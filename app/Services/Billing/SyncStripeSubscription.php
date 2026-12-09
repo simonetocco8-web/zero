@@ -81,6 +81,9 @@ class SyncStripeSubscription
                 } elseif (in_array($dto->status, ['canceled', 'incomplete_expired'], true)) {
                     $checkout->update(['status' => 'expired']);
                 }
+                if (! $pro->is_active) {
+                    return;
+                }
                 $effective = $dto->endedAt ?? CarbonImmutable::createFromTimestampUTC($payload['created']);
                 if (BillingSubscription::where('retailer_id', $retailer->id)->where('id', '>', $billing->id)->lockForUpdate()->first()) {
                     return;

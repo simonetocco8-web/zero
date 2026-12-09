@@ -13,7 +13,6 @@ use App\Models\InventoryItem;
 use App\Models\Plan;
 use App\Models\Retailer;
 use App\Models\Subscription;
-use App\Models\User;
 use App\Models\WalletTransaction;
 use App\Services\Integrations\IntegrationQueue;
 use App\Services\Store\FakeStoreGateway;
@@ -123,12 +122,12 @@ class ExternalIntegrationsTest extends TestCase
         $this->assertStringNotContainsString('sub_test', DB::table('integration_events')->value('payload'));
     }
 
-    public function test_checkout_completed_activates_pro_but_never_approves_pending_retailer(): void
+    public function test_legacy_checkout_event_records_payment_without_reactivating_pro(): void
     {
         $this->gateway($this->remote());
         $this->postStripe($this->stripeEvent('checkout.session.completed'))->assertAccepted();
         $this->process();
-        $this->assertSame('pro', $this->retailer->activeSubscription()->with('plan')->sole()->plan->code);
+        $this->assertSame('free', $this->retailer->activeSubscription()->with('plan')->sole()->plan->code);
         $this->assertSame('pending', $this->retailer->fresh()->status->value);
         $this->assertSame('active', BillingSubscription::sole()->status);
         $this->assertTrue(BillingSubscription::sole()->invoice_paid);
@@ -148,6 +147,7 @@ class ExternalIntegrationsTest extends TestCase
 
     public function test_updated_subscription_changes_interval_without_losing_history(): void
     {
+        Plan::where('code', 'pro')->update(['is_active' => true]);
         $this->gateway($this->remote());
         $this->postStripe($this->stripeEvent())->assertAccepted();
         $this->process();
@@ -165,6 +165,7 @@ class ExternalIntegrationsTest extends TestCase
 
     public function test_cancel_at_period_end_preserves_paid_pro_then_deleted_restores_free(): void
     {
+        Plan::where('code', 'pro')->update(['is_active' => true]);
         $this->gateway($this->remote(changes: ['cancel_at_period_end' => true]));
         $this->postStripe($this->stripeEvent())->assertAccepted();
         $this->process();
@@ -180,6 +181,7 @@ class ExternalIntegrationsTest extends TestCase
 
     public function test_payment_failure_suspends_pro_and_paid_invoice_restores_it(): void
     {
+        Plan::where('code', 'pro')->update(['is_active' => true]);
         $this->gateway($this->remote());
         $this->postStripe($this->stripeEvent())->assertAccepted();
         $this->process();
@@ -198,6 +200,7 @@ class ExternalIntegrationsTest extends TestCase
 
     public function test_old_event_cannot_regress_latest_subscription_state(): void
     {
+        Plan::where('code', 'pro')->update(['is_active' => true]);
         $old = now()->subHour()->getTimestamp();
         $this->gateway($this->remote());
         $this->postStripe($this->stripeEvent())->assertAccepted();
@@ -254,34 +257,18 @@ class ExternalIntegrationsTest extends TestCase
         $this->assertSame('processed', IntegrationEvent::sole()->status->value);
     }
 
-    public function test_missing_configuration_is_disabled_and_browser_return_does_not_activate_pro(): void
+    public function test_legacy_billing_links_redirect_to_free_dashboard(): void
     {
-        config(['stripe.secret' => null, 'stripe.webhook_secret' => null]);
-        $this->postStripe($this->stripeEvent())->assertStatus(503);
-        $this->actingAs($this->retailer->user)->get(route('retailer.billing'))->assertOk()->assertSee('Stripe non è ancora configurato');
-        $this->post(route('retailer.billing.checkout'), ['billing_interval' => 'monthly'])->assertSessionHasErrors('checkout');
-        $this->get(route('retailer.billing.return', ['result' => 'success']))->assertRedirect(route('retailer.billing'));
-        $this->assertSame('free', $this->retailer->activeSubscription()->with('plan')->sole()->plan->code);
+        $this->actingAs($this->retailer->user)->get(route('retailer.billing'))->assertRedirect(route('retailer.dashboard'));
+        $this->get(route('retailer.billing.return', ['result' => 'success']))->assertRedirect(route('retailer.dashboard'));
+        $this->assertSame('free', $this->retailer->activeSubscription->plan->code);
     }
 
-    public function test_checkout_is_owned_recurring_and_http_fields_cannot_select_owner_or_price(): void
+    public function test_new_recurring_checkout_is_unavailable(): void
     {
-        $this->checkout->update(['status' => 'expired']);
-        $this->mock(StripeBillingGateway::class)->shouldReceive('createCheckout')->once()->withArgs(fn ($checkout) => $checkout->retailer_id === $this->retailer->id && $checkout->billing_interval === 'yearly' && $checkout->price_cents === 49900)->andReturn(['id' => 'cs_yearly', 'url' => 'https://checkout.stripe.com/c/pay/yearly']);
-        $this->actingAs($this->retailer->user)->post(route('retailer.billing.checkout'), ['billing_interval' => 'yearly'])->assertRedirect('https://checkout.stripe.com/c/pay/yearly');
-        $this->post(route('retailer.billing.checkout'), ['billing_interval' => 'yearly'])->assertRedirect('https://checkout.stripe.com/c/pay/yearly');
-        $this->post(route('retailer.billing.checkout'), ['billing_interval' => 'monthly', 'retailer_id' => 999, 'price_cents' => 1])->assertSessionHasErrors(['retailer_id', 'price_cents']);
-        $this->assertSame('pending', $this->retailer->fresh()->status->value);
-        $this->assertSame(49900, BillingCheckout::where('status', 'open')->sole()->price_cents);
-    }
-
-    public function test_existing_stripe_subscription_prevents_double_checkout_and_admin_cannot_purchase(): void
-    {
-        $this->gateway($this->remote());
-        $this->postStripe($this->stripeEvent())->assertAccepted();
-        $this->process();
-        $this->actingAs($this->retailer->user)->post(route('retailer.billing.checkout'), ['billing_interval' => 'monthly'])->assertSessionHasErrors('checkout');
-        $this->actingAs(User::factory()->create(['role' => 'admin']))->post(route('retailer.billing.checkout'), ['billing_interval' => 'monthly'])->assertForbidden();
+        $this->mock(StripeBillingGateway::class)->shouldNotReceive('createCheckout');
+        $this->actingAs($this->retailer->user)->post('/retailer/billing/checkout', ['billing_interval' => 'monthly'])->assertNotFound();
+        $this->assertDatabaseCount('billing_checkouts', 1);
     }
 
     public function test_store_signature_replay_window_unknown_provider_and_floats_are_rejected(): void
@@ -304,7 +291,7 @@ class ExternalIntegrationsTest extends TestCase
         (new ProcessIntegrationEvent($event->id))->handle();
         (new ProcessIntegrationEvent($event->id))->handle();
         $this->postStore($payload)->assertAccepted();
-        $this->assertSame(18620, app(WalletBalance::class)->availableCents($this->retailer));
+        $this->assertSame(18050, app(WalletBalance::class)->availableCents($this->retailer));
         $refund = ['event_id' => 'store_refund', 'type' => 'refund', 'data' => ['external_order_id' => 'shop_order', 'external_refund_id' => 'refund_1', 'timestamp' => now()->toIso8601String(), 'items' => [['external_line_id' => 'line_1', 'amount_cents' => 19000]]]];
         $this->postStore($refund)->assertAccepted();
         $event = IntegrationEvent::where('event_type', 'store.refund')->sole();
@@ -364,6 +351,7 @@ class ExternalIntegrationsTest extends TestCase
 
     public function test_late_cancellation_of_old_subscription_cannot_disable_new_paid_subscription(): void
     {
+        Plan::where('code', 'pro')->update(['is_active' => true]);
         $this->gateway($this->remote());
         $this->postStripe($this->stripeEvent(id: 'evt_first'))->assertAccepted();
         $this->process('evt_first');
@@ -385,36 +373,6 @@ class ExternalIntegrationsTest extends TestCase
         $current = $this->retailer->activeSubscription()->with('plan', 'billingSubscription')->sole();
         $this->assertSame('pro', $current->plan->code);
         $this->assertSame('sub_new', $current->billingSubscription->external_subscription_id);
-    }
-
-    public function test_expired_pro_checkout_cannot_start_another_charge_before_reconciliation(): void
-    {
-        $this->travel(2)->hours();
-        $this->mock(StripeBillingGateway::class)->shouldNotReceive('createCheckout');
-        foreach (['open', 'creating'] as $status) {
-            $this->checkout->update(['status' => $status]);
-            $this->actingAs($this->retailer->user)->post(route('retailer.billing.checkout'), ['billing_interval' => 'monthly'])->assertSessionHasErrors('checkout');
-            $this->assertDatabaseCount('billing_checkouts', 1);
-            $this->assertSame($status, $this->checkout->fresh()->status);
-        }
-    }
-
-    public function test_checkout_network_retry_reuses_same_server_intent(): void
-    {
-        $this->checkout->update(['status' => 'expired']);
-        $seen = [];
-        $this->mock(StripeBillingGateway::class)->shouldReceive('createCheckout')->twice()->andReturnUsing(function ($checkout) use (&$seen) {
-            $seen[] = $checkout->id;
-            if (count($seen) === 1) {
-                throw new \RuntimeException('Network failure');
-            }
-
-            return ['id' => 'cs_retry', 'url' => 'https://checkout.stripe.com/c/pay/retry'];
-        });
-        $this->actingAs($this->retailer->user)->post(route('retailer.billing.checkout'), ['billing_interval' => 'monthly'])->assertSessionHasErrors('checkout');
-        $this->post(route('retailer.billing.checkout'), ['billing_interval' => 'monthly'])->assertRedirect('https://checkout.stripe.com/c/pay/retry');
-        $this->assertCount(2, $seen);
-        $this->assertSame($seen[0], $seen[1]);
     }
 
     public function test_queue_outage_keeps_a_recoverable_inbox_receipt(): void

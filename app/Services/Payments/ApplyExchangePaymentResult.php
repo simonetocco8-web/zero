@@ -78,7 +78,7 @@ class ApplyExchangePaymentResult
                     $stock->consume($e, $current, $lines, $products);
                     app(RetailerCredit::class)->finish($current, true);
                     $payment->update(['status' => 'paid']);
-                    if (($current->commission_snapshot['policy'] ?? null) === 'approved_difference_v1') {
+                    if ($current->hasCommissionSnapshot()) {
                         app(MarketplaceLedger::class)->creditExchange($current);
                     }
                     $flow->event($e, 'difference_paid');

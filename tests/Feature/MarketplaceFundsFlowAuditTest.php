@@ -111,16 +111,16 @@ class MarketplaceFundsFlowAuditTest extends TestCase
         Plan::where('code', 'pro')->update(['commission_basis_points' => 999]);
         $o = $this->order([$this->product($free), $this->product($pro)]);
         $vs = $o->vendorOrders()->with('items')->get()->keyBy('retailer_id');
-        $this->assertSame(200, $vs[$free->id]->items->sole()->commission_basis_points);
-        $this->assertSame(2000, $vs[$free->id]->items->sole()->commission_cents);
-        $this->assertSame(50, $vs[$pro->id]->items->sole()->commission_basis_points);
-        $this->assertSame(500, $vs[$pro->id]->items->sole()->commission_cents);
+        $this->assertSame(500, $vs[$free->id]->items->sole()->commission_basis_points);
+        $this->assertSame(5000, $vs[$free->id]->items->sole()->commission_cents);
+        $this->assertSame(500, $vs[$pro->id]->items->sole()->commission_basis_points);
+        $this->assertSame(5000, $vs[$pro->id]->items->sole()->commission_cents);
         $this->assertSame($pro->id, $vs[$pro->id]->funds_flow_snapshot['merchandise_seller_id']);
         $this->assertSame('ZeroMagazzino', $vs[$pro->id]->funds_flow_snapshot['commission_tax']['issuer']);
-        $this->assertSame(99500, $vs[$pro->id]->funds_flow_snapshot['seller_net_before_psp_and_commission_tax_cents']);
+        $this->assertSame(95000, $vs[$pro->id]->funds_flow_snapshot['seller_net_before_psp_and_commission_tax_cents']);
         $this->assertSame(200000, $o->total_cents);
-        $this->actingAs($pro->user)->get(route('retailer.dashboard'))->assertOk()->assertSee(DisplayMoney::percent(50))->assertDontSee(DisplayMoney::percent(999));
-        $this->assertSame(500, $vs[$pro->id]->fresh()->items->sole()->commission_cents);
+        $this->actingAs($pro->user)->get(route('retailer.dashboard'))->assertOk()->assertSee(DisplayMoney::percent(500))->assertDontSee(DisplayMoney::percent(999));
+        $this->assertSame(5000, $vs[$pro->id]->fresh()->items->sole()->commission_cents);
     }
 
     public function test_exchange_fee_only_on_difference_and_receiver_net_matches_approved_example(): void
@@ -129,15 +129,15 @@ class MarketplaceFundsFlowAuditTest extends TestCase
         [$a,$b,,,$e] = $f;
         $v = $e->currentVersion;
         $this->assertSame(30000, $v->difference_cents);
-        $this->assertSame(150, $v->commission_snapshot['amount_cents']);
+        $this->assertSame(1500, $v->commission_snapshot['amount_cents']);
         $this->assertSame($b->id, $v->commission_snapshot['charged_retailer_id']);
-        $this->assertSame(29850, $v->commission_snapshot['recipient_net_cents']);
+        $this->assertSame(28500, $v->commission_snapshot['recipient_net_cents']);
         $this->assertNull($v->commission_snapshot['service_tax']['tax_cents']);
         $this->acceptBoth($f);
         app(StartExchangeDifferencePayment::class)->handle($v);
         $p = $v->payment;
         app(ApplyExchangePaymentResult::class)->handle($v, 'audit-exchange', $p->reference, 'paid', $p->amount_cents, 'EUR');
-        $this->assertSame(29850, app(MarketplaceLedger::class)->balances($b)['pending']);
+        $this->assertSame(28500, app(MarketplaceLedger::class)->balances($b)['pending']);
         $this->assertSame(0, app(WalletBalance::class)->availableCents($b));
     }
 
@@ -162,7 +162,7 @@ class MarketplaceFundsFlowAuditTest extends TestCase
         $this->assertSame(10000, $v->tax_snapshot['disposals']['a']['tax_cents']);
         $this->assertSame(110000, $v->tax_snapshot['disposals']['a']['gross_cents']);
         $this->assertSame(130000, $v->tax_snapshot['disposals']['b']['gross_cents']);
-        $this->assertSame(100, $v->commission_snapshot['amount_cents']);
+        $this->assertSame(1000, $v->commission_snapshot['amount_cents']);
     }
 
     public function test_undefined_tax_remains_provisional_and_does_not_simulate_capture(): void
@@ -198,33 +198,65 @@ class MarketplaceFundsFlowAuditTest extends TestCase
         $this->assertSame(10000, $pb->fresh()->quantity_milliunits);
     }
 
-    public function test_receiver_pays_shipping_by_default_and_modified_terms_create_new_acceptance_summary(): void
+    public function test_each_sender_pays_shipping_and_modified_terms_create_new_acceptance_summary(): void
     {
         $delivery = ['a' => ['mode' => 'shipping', 'cost' => '20', 'destination' => 'Sede B'], 'b' => ['mode' => 'shipping', 'cost' => '10', 'destination' => 'Sede A']];
         $f = $this->exchange(['delivery' => $delivery]);
         [$a,$b,,,$e,$input] = $f;
         $v = $e->currentVersion;
-        $this->assertSame($b->id, $v->delivery_a['payer_retailer_id']);
-        $this->assertSame($a->id, $v->delivery_b['payer_retailer_id']);
+        $this->assertSame($a->id, $v->delivery_a['payer_retailer_id']);
+        $this->assertSame($b->id, $v->delivery_b['payer_retailer_id']);
         $this->assertSame(30000, $v->difference_cents);
         app(ExchangeWorkflow::class)->accept($a->user, $e, $v->id, $v->summary_hash);
         $input['key'] = (string) Str::uuid();
         $input += ['base_version_id' => $v->id, 'base_summary_hash' => $v->summary_hash];
-        $input['delivery']['a']['payer_side'] = 'a';
+        $input['delivery']['a']['payer_side'] = 'b';
+        $input['delivery']['a']['cost'] = '22';
         $new = app(ExchangeWorkflow::class)->counter($b->user, $e, $input)->currentVersion;
         $this->assertNotSame($v->summary_hash, $new->summary_hash);
         $this->assertSame(0, $new->acceptances()->count());
         $this->assertSame($a->id, $new->delivery_a['payer_retailer_id']);
     }
 
-    public function test_separately_recorded_transport_reimbursement_is_separate_and_included_in_reciprocal_debts(): void
+    public function test_legacy_reimbursement_request_does_not_change_funds_flow(): void
     {
         $f = $this->exchange(['delivery' => ['a' => ['mode' => 'shipping', 'cost' => '20', 'destination' => 'B', 'settlement' => 'sender'], 'b' => ['mode' => 'pickup', 'cost' => '0']]]);
         $v = $f[4]->currentVersion;
-        $this->assertSame(2000, $v->tax_snapshot['transport_reimbursement_a_cents']);
+        $this->assertSame(0, $v->tax_snapshot['transport_reimbursement_a_cents']);
         $this->assertSame(100000, $v->value_a_cents);
         $this->assertSame(30000, $v->difference_cents);
-        $this->assertTrue($v->payment_provisional);
+        $this->assertFalse($v->payment_provisional);
+    }
+
+    public function test_release_preserves_existing_order_and_accepted_exchange_amounts_through_payment(): void
+    {
+        config([
+            'marketplace.economic_rules.sale_commission_basis_points' => 200,
+            'marketplace.economic_rules.exchange_commission_basis_points' => 50,
+        ]);
+        $seller = $this->seller('free');
+        $order = $this->order([$this->product($seller)]);
+        $vendor = $order->vendorOrders()->sole();
+        $funds = $vendor->funds_flow_snapshot;
+        $exchange = $this->exchange();
+        $this->acceptBoth($exchange);
+        $version = $exchange[4]->currentVersion;
+        $terms = $version->commission_snapshot;
+
+        config(require base_path('tests/Fixtures/marketplace-rules.php'));
+        (require database_path('migrations/2026_12_08_000001_retire_paid_plans.php'))->up();
+
+        app(StartMarketplacePayment::class)->handle($order);
+        $payment = $order->fresh()->payment;
+        $this->assertSame('consumed', app(ApplyMarketplacePaymentResult::class)->handle($order, 'audit-old-sale', $payment->reference, 'paid', $order->total_cents, 'EUR'));
+        $this->assertSame($funds, $vendor->fresh()->funds_flow_snapshot);
+        $this->assertSame(98000, app(MarketplaceLedger::class)->balances($seller)['pending']);
+
+        app(StartExchangeDifferencePayment::class)->handle($version);
+        $differencePayment = $version->payment;
+        $this->assertSame('confirmed', app(ApplyExchangePaymentResult::class)->handle($version, 'audit-old-difference', $differencePayment->reference, 'paid', $differencePayment->amount_cents, 'EUR'));
+        $this->assertSame($terms, $version->fresh()->commission_snapshot);
+        $this->assertSame(29850, app(MarketplaceLedger::class)->balances($exchange[1])['pending']);
     }
 
     public function test_difference_window_is_24_hours_independent_of_30_minute_checkout_reservation(): void
@@ -253,14 +285,14 @@ class MarketplaceFundsFlowAuditTest extends TestCase
         $v = $o->vendorOrders()->sole();
         $admin = User::factory()->create(['role' => 'admin']);
         $ledger = app(MarketplaceLedger::class);
-        $this->assertSame(98000, $ledger->balances($r)['pending']);
+        $this->assertSame(95000, $ledger->balances($r)['pending']);
         app(VendorOrderWorkflow::class)->refund($admin, $v, 'Annullato prima spedizione');
         app(VendorOrderWorkflow::class)->refund($admin, $v, 'Retry');
         $this->assertSame(0, $ledger->balances($r)['pending']);
         $this->assertSame(10000, $p->fresh()->quantity_milliunits);
         $this->assertDatabaseCount('marketplace_stock_returns', 1);
         $this->assertSame(1, WalletTransaction::where('operation_kind', 'commission_reversal')->count());
-        $this->assertSame(2000, MarketplaceReturnCase::sole()->financial_snapshot['commission_reversal_cents']);
+        $this->assertSame(5000, MarketplaceReturnCase::sole()->financial_snapshot['commission_reversal_cents']);
         $this->assertSame(3, MarketplaceReturnCase::sole()->events()->count());
     }
 
@@ -272,10 +304,10 @@ class MarketplaceFundsFlowAuditTest extends TestCase
         $ledger = app(MarketplaceLedger::class);
         $ledger->releaseVendor($v);
         $ledger->releaseVendor($v);
-        $this->assertSame(98000, $ledger->balances($r)['available']);
-        $ledger->append($r, 'audit-payout', 'payout', 'available', -98000, ['vendor_order_id' => $v->id]);
+        $this->assertSame(95000, $ledger->balances($r)['available']);
+        $ledger->append($r, 'audit-payout', 'payout', 'available', -95000, ['vendor_order_id' => $v->id]);
         app(VendorOrderWorkflow::class)->refund(User::factory()->create(['role' => 'admin']), $v, 'Recupero credito');
-        $this->assertSame(-98000, $ledger->balances($r)['available']);
+        $this->assertSame(-95000, $ledger->balances($r)['available']);
         $this->assertSame(1, WalletTransaction::where('operation_kind', 'recovery')->count());
         $this->assertDatabaseCount('marketplace_refunds', 1);
         $this->assertSame(0, app(WalletBalance::class)->availableCents($r));

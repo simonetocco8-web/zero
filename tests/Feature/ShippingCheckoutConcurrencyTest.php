@@ -36,7 +36,7 @@ class ShippingCheckoutConcurrencyTest extends TestCase
             $this->markTestSkipped('Checkout concurrency requires MySQL.');
         }
         $this->seed(PlanSeeder::class);
-        config(['shipping.enabled' => true, 'shipping.provider' => 'fake', 'shipping.checkout_verified' => true]);
+        config(['shipping.enabled' => true, 'shipping.checkout_verified' => true, 'shipping.provider' => 'fake']);
         $u = User::factory()->create(['role' => 'customer']);
         $r = Retailer::factory()->approved()->create(['address' => 'Via Test 1', 'city' => 'Roma', 'province' => 'RM', 'postal_code' => '00100', 'country_code' => 'IT']);
         Subscription::factory()->active()->create(['retailer_id' => $r->id, 'plan_id' => Plan::where('code', 'free')->sole()->id]);
@@ -52,7 +52,7 @@ class ShippingCheckoutConcurrencyTest extends TestCase
         $gate = $script.'.go';
         file_put_contents($script, <<<'PHP'
 <?php
-require getcwd().'/vendor/autoload.php';$app=require getcwd().'/bootstrap/app.php';$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();config(require getcwd()."/tests/Fixtures/marketplace-rules.php");config(["shipping.enabled"=>true,"shipping.provider"=>"fake","shipping.checkout_verified"=>true]);
+require getcwd().'/vendor/autoload.php';$app=require getcwd().'/bootstrap/app.php';$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();config(require getcwd()."/tests/Fixtures/marketplace-rules.php");config(["shipping.enabled"=>true,"shipping.checkout_verified"=>true,"shipping.provider"=>"fake"]);
 $until=microtime(true)+10;while(!file_exists($argv[4])&&microtime(true)<$until)usleep(10000);
 $order=app(App\Actions\CreateMarketplaceOrder::class)->handle(App\Models\User::findOrFail($argv[1]),$argv[2],[],(int)$argv[5],$argv[3]);app(App\Services\Payments\StartMarketplacePayment::class)->handle($order);
 PHP);
@@ -73,7 +73,8 @@ PHP);
             $this->assertNotNull(Order::sole()->payment->reference);
             $this->assertSame(10000, $p->fresh()->quantity_milliunits);
             $this->assertSame('used', $rate->fresh()->status);
-            $this->assertSame(600, Order::sole()->shipping_cents);
+            $this->assertSame(0, Order::sole()->shipping_cents);
+            $this->assertSame(600, Order::sole()->vendorOrders()->sole()->funds_flow_snapshot['seller_shipping_cost_cents']);
             $this->assertDatabaseCount('stock_reservations', 1);
         } finally {
             foreach ($processes as $process) {

@@ -71,10 +71,10 @@ class SaleAccountingTest extends TestCase
         $line = $sale->items->sole();
         $this->assertSame(19000, $sale->total_cents);
         $this->assertSame(1000, $line->discount_cents);
-        $this->assertSame(200, $line->commission_basis_points);
-        $this->assertSame(380, $line->commission_cents);
-        $this->assertSame(18620, $line->net_cents);
-        $this->assertSame(18620, $this->balance());
+        $this->assertSame(500, $line->commission_basis_points);
+        $this->assertSame(950, $line->commission_cents);
+        $this->assertSame(18050, $line->net_cents);
+        $this->assertSame(18050, $this->balance());
     }
 
     public function test_pro_sale_and_plan_change_do_not_reprice_past_sales(): void
@@ -83,12 +83,43 @@ class SaleAccountingTest extends TestCase
         $this->retailer->activeSubscription->update(['status' => 'cancelled', 'cancelled_at' => now()]);
         Subscription::factory()->active()->create(['retailer_id' => $this->retailer->id, 'plan_id' => Plan::where('code', 'pro')->sole()->id, 'starts_at' => now()]);
         $second = app(SaleAccounting::class)->recordSale($this->sale(['external_order_id' => 'order-2', 'external_event_id' => 'paid-2']));
-        $this->assertSame(95, $second->items->sole()->commission_cents);
-        $this->assertSame(50, $second->items->sole()->commission_basis_points);
+        $this->assertSame(950, $second->items->sole()->commission_cents);
+        $this->assertSame(500, $second->items->sole()->commission_basis_points);
         $replay = app(SaleAccounting::class)->recordSale($this->sale());
         $this->assertSame($first->id, $replay->id);
-        $this->assertSame(380, $first->items->sole()->fresh()->commission_cents);
-        $this->assertSame(37525, $this->balance());
+        $this->assertSame(950, $first->items->sole()->fresh()->commission_cents);
+        $this->assertSame(36100, $this->balance());
+    }
+
+    public function test_late_sales_use_the_original_schedule_until_the_cutover_instant(): void
+    {
+        $cutover = now()->utc();
+        config(['marketplace.external_sales_cutover_utc' => $cutover->format('Y-m-d\TH:i:s\Z')]);
+        $service = app(SaleAccounting::class);
+        $late = $this->sale(['timestamp' => $cutover->copy()->subSecond()->toIso8601String()]);
+        $original = $service->recordSale($late);
+        $this->assertSame(200, $original->items->sole()->commission_basis_points);
+        $this->assertSame(380, $original->items->sole()->commission_cents);
+
+        $current = $service->recordSale($this->sale(['external_order_id' => 'current', 'external_event_id' => 'current']));
+        $this->assertSame(500, $current->items->sole()->commission_basis_points);
+        $this->assertSame(950, $current->items->sole()->commission_cents);
+        $this->assertSame($original->id, $service->recordSale($late)->id);
+        $this->assertDatabaseCount('wallet_transactions', 4);
+    }
+
+    public function test_external_sale_with_unverifiable_terms_does_not_write_accounting_entries(): void
+    {
+        $service = app(SaleAccounting::class);
+        config(['marketplace.external_sales_cutover_utc' => null]);
+        $this->invalid(fn () => $service->recordSale($this->sale()));
+
+        config(['marketplace.external_sales_cutover_utc' => now()->utc()->addSecond()->format('Y-m-d\TH:i:s\Z')]);
+        $this->retailer->activeSubscription->update(['starts_at' => now()->addDay()]);
+        $this->invalid(fn () => $service->recordSale($this->sale()));
+
+        $this->assertDatabaseCount('sales', 0);
+        $this->assertDatabaseCount('wallet_transactions', 0);
     }
 
     public function test_duplicate_event_and_order_alias_have_no_duplicate_credit(): void
@@ -101,7 +132,7 @@ class SaleAccountingTest extends TestCase
         $service->recordSale($payload);
         $this->assertSame(1, Sale::count());
         $this->assertSame(2, WalletTransaction::count());
-        $this->assertSame(18620, $this->balance());
+        $this->assertSame(18050, $this->balance());
         $payload['items'][0]['unit_price_cents'] = 20000;
         $this->invalid(fn () => $service->recordSale($payload));
     }
@@ -122,8 +153,8 @@ class SaleAccountingTest extends TestCase
         $service->refund($this->refund(6334, 'refund-3'));
         $this->assertSame(0, $this->balance());
         $this->assertSame('refunded', Sale::sole()->status->value);
-        $this->assertSame(380, (int) WalletTransaction::where('type', 'adjustment')->sum('amount_cents'));
-        $this->assertSame(18620, Sale::sole()->items()->sole()->net_cents);
+        $this->assertSame(950, (int) WalletTransaction::where('type', 'adjustment')->sum('amount_cents'));
+        $this->assertSame(18050, Sale::sole()->items()->sole()->net_cents);
     }
 
     public function test_refund_over_remaining_gross_rolls_back_and_event_collision_is_rejected(): void
@@ -133,7 +164,7 @@ class SaleAccountingTest extends TestCase
         $count = IntegrationEvent::count();
         $this->invalid(fn () => $service->refund($this->refund(19001)));
         $this->assertSame($count, IntegrationEvent::count());
-        $this->assertSame(18620, $this->balance());
+        $this->assertSame(18050, $this->balance());
         $service->refund($this->refund(100));
         $this->invalid(fn () => $service->refund($this->refund(101)));
     }
@@ -165,7 +196,7 @@ class SaleAccountingTest extends TestCase
         $this->assertSame(0, $this->balance());
         $this->invalid(fn () => app(RequestPayout::class)->handle($this->retailer->user));
         $this->travel(8)->days();
-        $this->assertSame(8820, $this->balance());
+        $this->assertSame(8550, $this->balance());
     }
 
     public function test_payout_reserves_all_credit_duplicate_is_rejected_and_rejection_releases_it(): void
@@ -173,15 +204,15 @@ class SaleAccountingTest extends TestCase
         app(SaleAccounting::class)->recordSale($this->sale());
         $action = app(RequestPayout::class);
         $payout = $action->handle($this->retailer->user);
-        $this->assertSame(18620, $payout->amount_cents);
+        $this->assertSame(18050, $payout->amount_cents);
         $this->assertSame(0, $this->balance());
         $this->invalid(fn () => $action->handle($this->retailer->user));
         $admin = User::factory()->create(['role' => 'admin']);
         app(ReviewPayout::class)->handle($admin, $payout, 'rejected', 'Dati da verificare', null);
-        $this->assertSame(18620, $this->balance());
+        $this->assertSame(18050, $this->balance());
         $this->assertSame(0, app(WalletBalance::class)->reservedCents($this->retailer));
         $this->invalid(fn () => app(ReviewPayout::class)->handle($admin, $payout, 'paid', null, 'repeat'));
-        $this->assertSame(18620, $action->handle($this->retailer->user)->amount_cents);
+        $this->assertSame(18050, $action->handle($this->retailer->user)->amount_cents);
     }
 
     public function test_paid_payout_does_not_double_debit_and_refund_after_payment_records_debt(): void
@@ -191,9 +222,9 @@ class SaleAccountingTest extends TestCase
         $payout = app(RequestPayout::class)->handle($this->retailer->user);
         app(ReviewPayout::class)->handle(User::factory()->create(['role' => 'admin']), $payout, 'paid', null, 'bank-1');
         $this->assertSame(0, $this->balance());
-        $this->assertSame(18620, app(WalletBalance::class)->netEarnedCents($this->retailer));
+        $this->assertSame(18050, app(WalletBalance::class)->netEarnedCents($this->retailer));
         $service->refund($this->refund());
-        $this->assertSame(-18620, $this->balance());
+        $this->assertSame(-18050, $this->balance());
         $this->invalid(fn () => app(RequestPayout::class)->handle($this->retailer->user));
     }
 
@@ -206,7 +237,7 @@ class SaleAccountingTest extends TestCase
         $admin = User::factory()->create(['role' => 'admin']);
         $this->invalid(fn () => app(ReviewPayout::class)->handle($admin, $payout, 'paid', null, 'bank'));
         app(ReviewPayout::class)->handle($admin, $payout, 'rejected', 'Rimborso', null);
-        $this->assertSame(8820, $this->balance());
+        $this->assertSame(8550, $this->balance());
     }
 
     public function test_payout_requires_valid_iban_and_positive_balance(): void
@@ -248,11 +279,11 @@ class SaleAccountingTest extends TestCase
         $payload = $this->sale();
         $payload['items'][] = ['external_line_id' => 'line-2', 'inventory_item_id' => $product->id, 'retailer_id' => $other->id, 'quantity' => '1', 'unit_price_cents' => 10000];
         app(SaleAccounting::class)->recordSale($payload);
-        $this->assertSame(18620, $this->balance());
-        $this->assertSame(9950, app(WalletBalance::class)->availableCents($other));
+        $this->assertSame(18050, $this->balance());
+        $this->assertSame(9500, app(WalletBalance::class)->availableCents($other));
         app(SaleAccounting::class)->refund($this->refund());
         $this->assertSame(0, $this->balance());
-        $this->assertSame(9950, app(WalletBalance::class)->availableCents($other));
+        $this->assertSame(9500, app(WalletBalance::class)->availableCents($other));
         $this->assertSame('partially_refunded', Sale::sole()->status->value);
     }
 
@@ -269,6 +300,6 @@ class SaleAccountingTest extends TestCase
             }
         }
         $this->assertDatabaseCount('payout_requests', 1);
-        $this->assertSame(18620, Sale::sole()->items()->sole()->net_cents);
+        $this->assertSame(18050, Sale::sole()->items()->sole()->net_cents);
     }
 }

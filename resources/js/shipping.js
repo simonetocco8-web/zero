@@ -89,6 +89,9 @@ export function exchangeShipping({ endpoint, csrf }) {
                 const data = await requestQuotes(endpoint, csrf, new FormData(this.$refs.exchangeForm), controller, validSides);
                 if (version !== this.version) return;
                 this.sides = data.sides;
+                for (const side of ['a', 'b']) {
+                    if (this.sides[side].length === 1) this.selected[side] = this.sides[side][0].id;
+                }
             } catch (error) {
                 if (version === this.version) this.showError(error?.code ? error : failure('SHIPPING_UNEXPECTED'));
             } finally { if (version === this.version) this.busy = false; }

@@ -10,14 +10,14 @@ use Illuminate\Support\Facades\DB;
 /** Approved rates, captured when an operation is agreed, never recomputed on payment. */
 class MarketplaceCommission
 {
-    public function saleRate(string $planCode): int
+    public function saleRate(): int
     {
-        return app(MarketplaceEconomicRules::class)->saleRate($planCode);
+        return app(MarketplaceEconomicRules::class)->saleRate();
     }
 
-    public function saleLabel(string $planCode): string
+    public function saleLabel(): string
     {
-        return in_array($planCode, ['free', 'pro'], true) ? DisplayMoney::percent($this->saleRate($planCode)) : 'Commissione marketplace da approvare';
+        return DisplayMoney::percent($this->saleRate());
     }
 
     public function serviceTax(int $fee, ?int $retailer): array
@@ -36,6 +36,6 @@ class MarketplaceCommission
         $rate = app(MarketplaceEconomicRules::class)->exchangeRate();
         $fee = MoneyMath::commissionCents($paidDifference, $rate);
 
-        return ['policy' => 'approved_difference_v1', 'basis_points' => $rate, 'base_cents' => $paidDifference, 'amount_cents' => $fee, 'charged_retailer_id' => $receiver, 'recipient_stripe_account_id' => $receiver ? DB::table('marketplace_connected_accounts')->where('retailer_id', $receiver)->value('stripe_account_id') : null, 'recipient_net_cents' => $paidDifference - $fee, 'service_tax' => $this->serviceTax($fee, $receiver), 'psp_cost_cents' => null];
+        return ['policy' => 'approved_difference_v2', 'basis_points' => $rate, 'base_cents' => $paidDifference, 'amount_cents' => $fee, 'charged_retailer_id' => $receiver, 'recipient_stripe_account_id' => $receiver ? DB::table('marketplace_connected_accounts')->where('retailer_id', $receiver)->value('stripe_account_id') : null, 'recipient_net_cents' => $paidDifference - $fee, 'service_tax' => $this->serviceTax($fee, $receiver), 'psp_cost_cents' => null];
     }
 }

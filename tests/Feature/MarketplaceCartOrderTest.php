@@ -93,9 +93,9 @@ class MarketplaceCartOrderTest extends TestCase
         $order = $this->create($u, [$a->retailer_id => 'shipping', $b->retailer_id => 'shipping'], $this->address($u));
         $this->assertSame(2, $order->vendorOrders()->count());
         $this->assertSame(5000, $order->subtotal_cents);
-        $this->assertSame(900, $order->shipping_cents);
-        $this->assertSame(5900, $order->total_cents);
-        $this->assertSame([200, 700], $order->vendorOrders()->orderBy('retailer_id')->pluck('shipping_cents')->all());
+        $this->assertSame(0, $order->shipping_cents);
+        $this->assertSame(5000, $order->total_cents);
+        $this->assertSame([200, 700], $order->vendorOrders()->orderBy('retailer_id')->get()->map(fn ($vendor) => $vendor->funds_flow_snapshot['seller_shipping_cost_cents'])->all());
         $this->assertSame(2, OrderItem::where('sku', 'SAME-SKU')->count());
         $this->assertDatabaseCount('cart_items', 0);
     }
@@ -106,6 +106,8 @@ class MarketplaceCartOrderTest extends TestCase
         $p = $this->product(['vat_treatment' => 'not_applicable']);
         app(MarketplaceCart::class)->save($u, $p, '1', 'shipping');
         $address = $this->address($u);
+        $this->actingAs($u)->post(route('checkout.review'), ['modes' => [$p->retailer_id => 'shipping'], 'address_id' => $address->id])
+            ->assertOk()->assertSee('Commissione piattaforma (5%) a carico del venditore')->assertSee('0,50');
         $order = $this->create($u, [$p->retailer_id => 'shipping'], $address);
         $vendor = $order->vendorOrders()->first();
         $line = $vendor->items()->first();
@@ -116,7 +118,7 @@ class MarketplaceCartOrderTest extends TestCase
         $this->assertSame(1000, $line->fresh()->unit_price_cents);
         $this->assertSame('SAME-SKU', $line->fresh()->sku);
         $this->assertSame('Via Roma 1', $vendor->fresh()->address_snapshot['address_line_1']);
-        $this->assertSame(200, $line->commission_basis_points);
+        $this->assertSame(500, $line->commission_basis_points);
         $this->assertSame(OrderStatus::PaymentPending, $order->status);
     }
 
@@ -186,7 +188,7 @@ class MarketplaceCartOrderTest extends TestCase
         $this->actingAs($u)->get(route('orders.show', $order))->assertOk()->assertSee('Mattoni');
     }
 
-    public function test_shipping_requires_owned_address_and_known_cost(): void
+    public function test_shipping_requires_owned_address_and_seller_can_arrange_transport(): void
     {
         $u = $this->buyer();
         $p = $this->product();
@@ -195,8 +197,11 @@ class MarketplaceCartOrderTest extends TestCase
         $foreign = $this->address($this->buyer());
         $this->post(route('checkout.review'), ['modes' => [$p->retailer_id => 'shipping'], 'address_id' => $foreign->id])->assertSessionHasErrors('address_id');
         $p->update(['shipping_cost_cents' => null]);
-        $this->expectException(ValidationException::class);
-        $this->create($u, [$p->retailer_id => 'shipping'], $this->address($u));
+        $order = $this->create($u, [$p->retailer_id => 'shipping'], $this->address($u));
+        $this->assertSame(0, $order->shipping_cents);
+        $flow = $order->vendorOrders()->sole()->funds_flow_snapshot;
+        $this->assertSame('seller', $flow['shipping_payer']);
+        $this->assertNull($flow['seller_shipping_cost_cents']);
     }
 
     public function test_http_checkout_is_idempotent_fake_and_separate_from_subscription_billing(): void

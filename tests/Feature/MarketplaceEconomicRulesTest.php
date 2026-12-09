@@ -40,12 +40,11 @@ class MarketplaceEconomicRulesTest extends TestCase
         $production = require base_path('config/marketplace.php');
         $this->assertSame('disabled', $production['economic_rules']['execution_mode']);
         $this->assertSame('stripe_connect_separate_charges_transfers', $production['economic_rules']['funds_flow']);
-        $this->assertSame(50, $production['economic_rules']['exchange_commission_basis_points']);
+        $this->assertSame(500, $production['economic_rules']['exchange_commission_basis_points']);
         $this->assertSame(30, $production['reservation_minutes']);
         $this->assertSame(1440, $production['exchange_difference_payment_minutes']);
         config(['marketplace' => $production]);
-        $this->assertSame(200, app(MarketplaceCommission::class)->saleRate('free'));
-        $this->assertSame(50, app(MarketplaceCommission::class)->saleRate('pro'));
+        $this->assertSame(500, app(MarketplaceCommission::class)->saleRate());
         $this->rejects(fn () => app(MarketplaceEconomicRules::class)->sale());
         $this->rejects(fn () => app(MarketplaceCommission::class)->difference(30000, 1));
     }
@@ -86,7 +85,7 @@ class MarketplaceEconomicRulesTest extends TestCase
     {
         $this->withNumericEnvironment(['MARKETPLACE_EXCHANGE_COMMISSION_BASIS_POINTS' => '75', 'MARKETPLACE_RESERVATION_MINUTES' => '45', 'EXCHANGE_DIFFERENCE_PAYMENT_MINUTES' => '720', 'MARKETPLACE_EXCHANGE_PROPOSAL_HOURS' => '24', 'MARKETPLACE_COMMISSION_VAT_BASIS_POINTS' => '2200'], function () {
             $config = require base_path('config/marketplace.php');
-            $this->assertSame(75, $config['economic_rules']['exchange_commission_basis_points']);
+            $this->assertSame(500, $config['economic_rules']['exchange_commission_basis_points']);
             $this->assertSame(45, $config['reservation_minutes']);
             $this->assertSame(720, $config['exchange_difference_payment_minutes']);
             $this->assertSame(24, $config['exchange_proposal_hours']);
@@ -106,7 +105,7 @@ class MarketplaceEconomicRulesTest extends TestCase
 
     public function test_invalid_numeric_environment_cannot_silently_become_zero(): void
     {
-        foreach (['MARKETPLACE_EXCHANGE_COMMISSION_BASIS_POINTS', 'MARKETPLACE_RESERVATION_MINUTES', 'EXCHANGE_DIFFERENCE_PAYMENT_MINUTES', 'MARKETPLACE_EXCHANGE_PROPOSAL_HOURS', 'MARKETPLACE_COMMISSION_VAT_BASIS_POINTS'] as $key) {
+        foreach (['MARKETPLACE_RESERVATION_MINUTES', 'EXCHANGE_DIFFERENCE_PAYMENT_MINUTES', 'MARKETPLACE_EXCHANGE_PROPOSAL_HOURS', 'MARKETPLACE_COMMISSION_VAT_BASIS_POINTS'] as $key) {
             foreach (['invalid', '0.5', '1e2', '99999999999999999999999', 'false'] as $value) {
                 $this->withNumericEnvironment([$key => $value], function () use ($key) {
                     try {

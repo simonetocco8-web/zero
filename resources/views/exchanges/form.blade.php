@@ -1,8 +1,8 @@
 <x-layouts.retailer :title="$exchange ? 'Nuova controproposta' : 'Proponi uno scambio'">
     <h1>{{ $exchange ? 'Nuova controproposta' : 'Proponi uno scambio' }}</h1>
-    <p class="my-4">Seleziona i prodotti di entrambi i lati e indica i valori unitari concordati delle merci. Trasporto, IVA e commissioni sono voci separate. La proposta richiederà due accettazioni del riepilogo e non riserva ancora quantità.</p>
+    <p class="my-4">Scegli i prodotti, le quantità e la consegna per ciascuna azienda. Ogni azienda paga la spedizione delle proprie merci. In caso di conguaglio, chi lo riceve paga il 5%.</p>
     @if($errors->any())<x-alert variant="danger"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></x-alert>@endif
-    <form x-ref="exchangeForm" x-data="exchangeShipping({ endpoint: @js($exchange ? route('retailer.exchanges.shipping.counter',$exchange) : route('retailer.exchanges.shipping')), csrf: @js(csrf_token()) })" @input="if(!$event.target.name?.includes('shipping_quote_id')) resetShipping()" @change="if(!$event.target.name?.includes('shipping_quote_id')) resetShipping()" method="POST" action="{{ $exchange ? route('retailer.exchanges.counter',$exchange) : route('retailer.exchanges.store') }}" class="space-y-6">
+    <form x-ref="exchangeForm" x-data="exchangeShipping({ endpoint: @js($exchange ? route('retailer.exchanges.shipping.counter',$exchange) : route('retailer.exchanges.shipping')), csrf: @js(csrf_token()) })" @input="if ($event.target.matches('[name$=&quot;[quantity]&quot;]')) resetShipping()" @change="if ($event.target.matches('[name$=&quot;[selected]&quot;], [name$=&quot;[mode]&quot;]')) resetShipping()"  method="POST" action="{{ $exchange ? route('retailer.exchanges.counter',$exchange) : route('retailer.exchanges.store') }}" class="space-y-6">
         @csrf
         <input type="hidden" name="selection_mode" value="checkboxes">
         <input type="hidden" name="key" value="{{ old('key',$key) }}">
@@ -15,9 +15,9 @@
         <div class="grid gap-6 lg:grid-cols-2">
             @foreach(['a'=>$a,'b'=>$b] as $side=>$owner)
                 <x-card>
-                    <h2>Lato {{ strtoupper($side) }} · {{ $owner->company_name }}</h2>
+                    <h2>{{ $owner->company_name }}</h2>
                     <fieldset class="mt-4 space-y-4">
-                        <legend class="field-label">Prodotti offerti dal lato {{ strtoupper($side) }}</legend>
+                        <legend class="field-label">Prodotti da scambiare</legend>
                         @forelse($products->where('retailer_id',$owner->id) as $product)
                             @php
                                 $existing=$version?->lines->firstWhere('inventory_item_id',$product->id);
@@ -32,7 +32,7 @@
                                 <label class="flex min-h-11 items-center gap-3 break-words"><input type="checkbox" name="{{ $prefix }}[selected]" value="1" x-model="selected" @checked($selected)> {{ $product->name }} · {{ $product->sku ?: 'senza SKU' }}</label>
                                 <p class="mt-2 text-sm text-muted">Disponibile ora: {{ \App\Support\DisplayQuantity::format($product->available_quantity_milliunits) }} {{ $product->unit }}. {{ $product->vatLabel() }}</p>
                                 <input type="hidden" name="{{ $prefix }}[inventory_item_id]" value="{{ $product->id }}" :disabled="!selected">
-                                <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                                <div class="mt-3 grid gap-3 sm:grid-cols-2" x-show="selected">
                                     <label class="block"><span class="field-label">Quantità · {{ $product->unit }}</span><input class="field" name="{{ $prefix }}[quantity]" inputmode="decimal" value="{{ $quantity }}" :disabled="!selected" :required="selected"></label>
                                     <label class="block"><span class="field-label">Valore unitario merci (€)</span><input class="field" name="{{ $prefix }}[value]" inputmode="decimal" value="{{ $value }}" :disabled="!selected" :required="selected"></label>
                                 </div>
@@ -42,20 +42,45 @@
                         @endforelse
                     </fieldset>
                     @php($delivery=$side==='a' ? $version?->delivery_a : $version?->delivery_b)
-                    @if(config('shipping.enabled'))<div class="my-4"><input type="hidden" name="delivery[{{ $side }}][shipping_quote_id]" :value="selected.{{ $side }}"><template x-for="quote in sides.{{ $side }}" :key="quote.id"><label class="flex min-h-11 items-center gap-3"><input type="radio" x-model="selected.{{ $side }}" :value="quote.id" name="shipping_quote_id_{{ $side }}"><span x-text="quote.rate.carrier+' · '+quote.rate.service+' · '+(quote.rate.final_cents/100).toLocaleString('it-IT',{style:'currency',currency:'EUR'})"></span></label></template></div>@endif
-                    <fieldset class="mt-6 space-y-3">
-                        <legend class="field-label">Consegna delle merci {{ strtoupper($side) }} alla controparte</legend>
-                        <label class="block"><span class="field-label">Modalità</span><select class="field" name="delivery[{{ $side }}][mode]">@foreach(['pickup'=>'Ritiro presso il proprietario','shipping'=>'Spedizione alla controparte'] as $value=>$label)<option value="{{ $value }}" @selected(old('delivery.'.$side.'.mode',$delivery['mode']??'pickup')===$value)>{{ $label }}</option>@endforeach</select></label>
-                        <label class="block"><span class="field-label">Costo trasporto separato (€)</span><input class="field" name="delivery[{{ $side }}][cost]" inputmode="decimal" value="{{ old('delivery.'.$side.'.cost',(string)\Brick\Math\BigDecimal::of($delivery['shipping_cost_cents']??0)->dividedBy(100,2)) }}" required></label>
-                        <label class="block"><span class="field-label">Chi paga il trasporto</span><select class="field" name="delivery[{{ $side }}][payer_side]">@foreach(['a'=>'A','b'=>'B'] as $payer=>$label)<option value="{{ $payer }}" @selected(old('delivery.'.$side.'.payer_side',$delivery['payer_side']??($side==='a'?'b':'a'))===$payer)>{{ $label }}</option>@endforeach</select></label>
-                        <label class="block"><span class="field-label">Pagamento trasporto</span><select class="field" name="delivery[{{ $side }}][settlement]"><option value="external" @selected(old('delivery.'.$side.'.settlement',$delivery['settlement']??'external')==='external')>Al vettore, separatamente</option><option value="sender" @selected(old('delivery.'.$side.'.settlement',$delivery['settlement']??'external')==='sender')>Rimborso al mittente separato dal conguaglio merci</option></select></label>
-                        <label class="block"><span class="field-label">Destinazione concordata (obbligatoria per spedizione)</span><textarea class="field" name="delivery[{{ $side }}][destination]" maxlength="1000" rows="3">{{ old('delivery.'.$side.'.destination',$delivery['destination']??'') }}</textarea></label>
+                    <fieldset class="mt-6 space-y-3" x-data="{ mode: @js(old('delivery.'.$side.'.mode', $delivery['mode'] ?? 'pickup')) }">
+                        <legend class="field-label">Consegna alla controparte</legend>
+                        <label class="block"><span class="field-label">Modalità</span><select class="field" name="delivery[{{ $side }}][mode]" x-model="mode">@foreach(['pickup'=>'Ritiro presso il proprietario','shipping'=>'Spedizione alla controparte'] as $value=>$label)<option value="{{ $value }}" @selected(old('delivery.'.$side.'.mode',$delivery['mode']??'pickup')===$value)>{{ $label }}</option>@endforeach</select></label>
+                        @unless(config('shipping.enabled'))
+                        <label class="block" x-show="mode === 'shipping'"><span class="field-label">Costo spedizione per questa azienda (€)</span><input class="field" name="delivery[{{ $side }}][cost]" inputmode="decimal" value="{{ old('delivery.'.$side.'.cost',(string)\Brick\Math\BigDecimal::of($delivery['shipping_cost_cents']??0)->dividedBy(100,2)) }}"></label>
+                        <label class="block" x-show="mode === 'shipping'"><span class="field-label">Indirizzo di destinazione</span><textarea class="field" name="delivery[{{ $side }}][destination]" :required="mode === 'shipping'" maxlength="1000" rows="3">{{ old('delivery.'.$side.'.destination',$delivery['destination']??'') }}</textarea></label>
+                        @endunless
                     </fieldset>
                 </x-card>
             @endforeach
         </div>
-        @if(config('shipping.enabled'))<x-alert>Le due spedizioni sono quotate separatamente verso il profilo aziendale della controparte. I preventivi sono informativi fino alla verifica fiscale e di incasso. Il conguaglio merci resta separato.</x-alert><button type="button" class="btn btn-secondary min-h-11" :disabled="busy" @click="quoteShipping" x-text="busy ? 'Calcolo…' : 'Calcola i due trasporti'"></button><div role="alert" data-shipping-error class="mt-4 text-danger" x-show="error"><strong>Impossibile calcolare la spedizione</strong><p x-text="error"></p><p x-show="reference" x-text="'Riferimento assistenza: '+reference"></p><button type="button" class="btn btn-secondary min-h-11" x-show="retryable" :disabled="busy" @click="quoteShipping">Riprova</button></div><p x-show="!busy && !sides.a.length && !sides.b.length">Spese di spedizione non ancora calcolate.</p>@endif
+        @if(config('shipping.enabled'))
+            <section aria-labelledby="exchange-shipping-title" class="space-y-4">
+                <h2 id="exchange-shipping-title">Tariffe di spedizione</h2>
+                <p>Il calcolo usa gli indirizzi aziendali. Scegli una tariffa per ciascuna spedizione.</p>
+                <button type="button" class="btn btn-secondary w-full sm:w-auto" :disabled="busy" @click="quoteShipping" x-text="busy ? 'Calcolo…' : 'Calcola spedizioni'"></button>
+                <div role="alert" data-shipping-error class="text-danger" x-cloak x-show="error">
+                    <strong>Impossibile calcolare la spedizione</strong>
+                    <p x-text="error"></p>
+                    <p x-show="reference" x-text="'Riferimento assistenza: '+reference"></p>
+                    <button type="button" class="btn btn-secondary" x-show="retryable" :disabled="busy" @click="quoteShipping">Riprova</button>
+                </div>
+                <div class="grid gap-4 lg:grid-cols-2" aria-live="polite">
+                    @foreach(['a' => $a, 'b' => $b] as $side => $owner)
+                        <input type="hidden" name="delivery[{{ $side }}][shipping_quote_id]" :value="selected.{{ $side }}">
+                        <fieldset class="space-y-2" x-cloak x-show="sides.{{ $side }}.length">
+                            <legend class="field-label">{{ $owner->company_name }}</legend>
+                            <template x-for="quote in sides.{{ $side }}" :key="quote.id">
+                                <label class="flex min-h-11 items-center gap-3 break-words rounded-xl border border-control bg-raised px-3 py-2">
+                                    <input type="radio" x-model="selected.{{ $side }}" :value="quote.id" name="shipping_quote_id_{{ $side }}">
+                                    <span class="min-w-0" x-text="quote.rate.carrier+' · '+quote.rate.service+' · '+(quote.rate.final_cents/100).toLocaleString('it-IT',{style:'currency',currency:'EUR'})"></span>
+                                </label>
+                            </template>
+                        </fieldset>
+                    @endforeach
+                </div>
+            </section>
+        @endif
         <label class="block"><span class="field-label">Note concordate (facoltative)</span><textarea class="field" name="notes" maxlength="2000" rows="3">{{ old('notes',$version?->notes) }}</textarea></label>
-        <div class="flex flex-wrap gap-3"><x-button type="submit">{{ $exchange ? 'Crea nuova versione' : 'Invia proposta' }}</x-button><x-button variant="secondary" :href="$exchange ? route('retailer.exchanges.show',$exchange) : route('marketplace.show',$requested)">Torna indietro</x-button></div>
+        <div class="grid gap-3 sm:flex sm:flex-wrap"><x-button type="submit">{{ $exchange ? 'Crea nuova versione' : 'Invia proposta' }}</x-button><x-button variant="secondary" :href="$exchange ? route('retailer.exchanges.show',$exchange) : route('marketplace.show',$requested)">Torna indietro</x-button></div>
     </form>
 </x-layouts.retailer>

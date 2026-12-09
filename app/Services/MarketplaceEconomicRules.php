@@ -12,9 +12,7 @@ class MarketplaceEconomicRules
         $this->common();
         $this->profile('sale_commission_base', 'taxable_goods_excluding_shipping');
         $this->minutes('marketplace.reservation_minutes');
-        foreach (['free', 'pro'] as $plan) {
-            $this->saleRate($plan);
-        }
+        $this->saleRate();
     }
 
     public function exchange(): void
@@ -32,7 +30,7 @@ class MarketplaceEconomicRules
         if ($this->isStripe()) {
             $this->stripeReady();
         }
-        $profiles = ['execution_mode' => $this->isStripe() ? 'stripe_connect' : 'simulation', 'funds_flow' => $this->isStripe() ? 'stripe_connect_separate_charges_transfers' : 'simulated_vendor_allocations', 'vat_rules' => 'descriptive_snapshots_v1', 'invoicing_rules' => 'retailer_goods_platform_service_v1', 'shipping_rules' => 'buyer_sales_receiver_exchange_v1', 'cancellation_rules' => 'pre_dispatch_review_v1', 'refund_rules' => 'full_pre_dispatch_review_after_v1'];
+        $profiles = ['execution_mode' => $this->isStripe() ? 'stripe_connect' : 'simulation', 'funds_flow' => $this->isStripe() ? 'stripe_connect_separate_charges_transfers' : 'simulated_vendor_allocations', 'vat_rules' => 'descriptive_snapshots_v1', 'invoicing_rules' => 'retailer_goods_platform_service_v1', 'shipping_rules' => 'seller_sales_sender_exchange_v2', 'cancellation_rules' => 'pre_dispatch_review_v1', 'refund_rules' => 'full_pre_dispatch_review_after_v1'];
         foreach ($profiles as $key => $supported) {
             $this->profile($key, $supported);
         }
@@ -72,13 +70,9 @@ class MarketplaceEconomicRules
         }
     }
 
-    public function saleRate(string $plan): int
+    public function saleRate(): int
     {
-        if (! in_array($plan, ['free', 'pro'], true)) {
-            $this->fail('sale_commission_basis_points');
-        }
-
-        return $this->integer(config('marketplace.economic_rules.sale_commission_basis_points.'.$plan), 'sale_commission_basis_points', 0, 10000);
+        return $this->integer(config('marketplace.economic_rules.sale_commission_basis_points'), 'sale_commission_basis_points', 0, 10000);
     }
 
     public function exchangeRate(): int

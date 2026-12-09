@@ -45,7 +45,7 @@ class ShippingQuoteTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config(['shipping.enabled' => true, 'shipping.provider' => 'fake']);
+        config(['shipping.enabled' => true, 'shipping.checkout_verified' => true, 'shipping.provider' => 'fake']);
         Queue::fake();
         $this->seed(PlanSeeder::class);
     }
@@ -91,6 +91,13 @@ class ShippingQuoteTest extends TestCase
         } catch (ValidationException $e) {
             $this->assertArrayHasKey($field, $e->errors());
         }
+    }
+
+    public function test_dynamic_checkout_requires_explicit_shipping_verification(): void
+    {
+        config(['shipping.checkout_verified' => false]);
+        $this->expectException(ValidationException::class);
+        app(ShippingQuoteService::class)->checkoutAllowed();
     }
 
     public function test_exact_units_and_fractional_parcels_require_an_explicit_packing_rule(): void
@@ -193,9 +200,8 @@ class ShippingQuoteTest extends TestCase
     }
 
     #[DataProvider('groupedShippingRates')]
-    public function test_grouped_shipping_is_charged_once_snapshot_and_idempotent_order_keep_destination(int $shippingCents, string $carrier, string $service): void
+    public function test_grouped_shipping_is_saved_once_for_vendor_and_order_keeps_destination(int $shippingCents, string $carrier, string $service): void
     {
-        config(['shipping.checkout_verified' => true]); // Explicit test-only fiscal/funds-flow approval.
         $u = $this->buyer();
         $p = $this->product();
         $other = $this->product($p->retailer);
@@ -212,15 +218,15 @@ class ShippingQuoteTest extends TestCase
         $this->actingAs($u)->post(route('shipping.select'), ['shipping_quote_id' => $selected->id])->assertRedirect(route('checkout.index'));
         $address = app(SaveCustomerAddress::class)->handle($u, $this->destination() + ['label' => 'Casa']);
         $quote = app(MarketplaceQuote::class)->build($u, [], $address);
-        $this->assertSame($shippingCents, $quote['shipping_cents']);
-        $this->assertSame(4000 + $shippingCents, $quote['total_cents']);
-        $this->assertSame(20, array_sum(array_column($quote['groups'][0]['items'], 'commission_cents')));
-        $this->assertSame($shippingCents, array_sum(array_column($quote['groups'][0]['items'], 'shipping_cost_cents')));
+        $this->assertSame($shippingCents, $quote['groups'][0]['funds_flow_snapshot']['seller_shipping_cost_cents']);
+        $this->assertSame(4000, $quote['total_cents']);
+        $this->assertSame(200, array_sum(array_column($quote['groups'][0]['items'], 'commission_cents')));
+        $this->assertSame(0, array_sum(array_column($quote['groups'][0]['items'], 'shipping_cost_cents')));
         $key = (string) Str::uuid();
         $order = app(CreateMarketplaceOrder::class)->handle($u, $key, [], $address->id, app(MarketplaceQuote::class)->hash($quote));
         $this->assertSame('20100', $order->vendorOrders->first()->address_snapshot['postal_code']);
-        $this->assertSame($shippingCents, $order->shipping_cents);
-        $this->assertSame(4000 + $shippingCents, $order->total_cents);
+        $this->assertSame(0, $order->shipping_cents);
+        $this->assertSame(4000, $order->total_cents);
         $this->assertSame($service, $order->vendorOrders->first()->items->first()->product_snapshot['shipping_quote']['rate']['service']);
         $this->assertSame('used', $selected->fresh()->status);
         $this->assertSame('valid', ShippingQuote::where('id', '!=', $selected->id)->sole()->status);
@@ -234,7 +240,7 @@ class ShippingQuoteTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_informational_quotes_block_payment_and_pickup_does_not_call_provider(): void
+    public function test_pickup_does_not_call_the_shipping_provider(): void
     {
         $u = $this->buyer();
         $p = $this->product();
@@ -242,7 +248,6 @@ class ShippingQuoteTest extends TestCase
         $quote = app(MarketplaceQuote::class)->build($u, []);
         $this->assertSame(0, $quote['shipping_cents']);
         $this->assertSame(0, ShippingQuote::count());
-        $this->invalid(fn () => app(ShippingQuoteService::class)->checkoutAllowed());
     }
 
     public function test_forged_cost_and_other_users_address_are_rejected_and_legacy_has_no_fake_parcels(): void
@@ -296,8 +301,8 @@ class ShippingQuoteTest extends TestCase
         $this->assertSame(600, $v->delivery_a['shipping_cost_cents']);
         $this->assertSame(700, $v->delivery_b['shipping_cost_cents']);
         $this->assertSame(2000, $v->difference_cents);
-        $this->assertSame('sender', $v->delivery_b['settlement']);
-        $this->invalid(fn () => app(ExchangeWorkflow::class)->accept($a->user, $exchange, $v->id, $v->summary_hash));
+        $this->assertSame('external', $v->delivery_b['settlement']);
+        app(ExchangeWorkflow::class)->accept($a->user, $exchange, $v->id, $v->summary_hash);
         $input['key'] = (string) Str::uuid();
         $input['base_version_id'] = $v->id;
         $input['base_summary_hash'] = $v->summary_hash;
@@ -310,7 +315,6 @@ class ShippingQuoteTest extends TestCase
 
     public function test_multivendor_mixed_pickup_has_one_quote_per_origin_and_no_duplicate_vat(): void
     {
-        config(['shipping.checkout_verified' => true]);
         $u = $this->buyer();
         $p = $this->product();
         $p2 = $this->product();
@@ -324,16 +328,15 @@ class ShippingQuoteTest extends TestCase
         $address = app(SaveCustomerAddress::class)->handle($u, $this->destination() + ['label' => 'Casa']);
         $quote = app(MarketplaceQuote::class)->build($u, [], $address);
         $this->assertCount(3, $quote['groups']);
-        $this->assertSame(1200, $quote['shipping_cents']);
-        $this->assertSame(4200, $quote['total_cents']);
+        $this->assertSame(0, $quote['shipping_cents']);
+        $this->assertSame(3000, $quote['total_cents']);
         $this->assertSame(3000, array_sum(array_map(fn ($g) => $g['funds_flow_snapshot']['commission_base_cents'], $quote['groups'])));
-        $this->assertSame(15, array_sum(array_map(fn ($g) => $g['funds_flow_snapshot']['commission_cents'], $quote['groups'])));
-        $this->assertSame(216, $quote['tax_cents']);
+        $this->assertSame(150, array_sum(array_map(fn ($g) => $g['funds_flow_snapshot']['commission_cents'], $quote['groups'])));
+        $this->assertSame(0, $quote['tax_cents']);
     }
 
     public function test_alternative_destination_is_preserved_by_checkout_without_saving_an_address(): void
     {
-        config(['shipping.checkout_verified' => true]);
         $u = $this->buyer();
         $p = $this->product();
         $rate = $this->rates($u, $p)[0];
@@ -348,7 +351,6 @@ class ShippingQuoteTest extends TestCase
 
     public function test_destination_changes_expiry_and_cart_mutation_prevent_stale_checkout(): void
     {
-        config(['shipping.checkout_verified' => true]);
         $u = $this->buyer();
         $p = $this->product();
         $rate = $this->rates($u, $p)[0];

@@ -73,7 +73,7 @@ class MarketplaceLedger
         if ($v->difference_cents === 0) {
             return;
         }
-        if ($v->payment_provisional || ($v->commission_snapshot['policy'] ?? null) !== 'approved_difference_v1') {
+        if ($v->payment_provisional || ! $v->hasCommissionSnapshot()) {
             throw new \LogicException('Exchange financial snapshot unresolved or historical.');
         }
         $r = Retailer::findOrFail($v->payee_retailer_id);

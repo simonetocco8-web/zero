@@ -185,26 +185,26 @@ class InventoryImportTest extends TestCase
         $this->assertSame(1, $import->fresh()->summary['created']);
     }
 
-    public function test_free_limits_use_persisted_plan_and_partial_import_is_atomic(): void
+    public function test_import_ignores_historical_plan_limits_and_keeps_valid_rows(): void
     {
         $this->retailer->activeSubscription->plan->update(['max_items' => 2]);
         $import = $this->mapped("SKU;Nome;Quantita;Prezzo\n1;Uno;1;1\n2;Due;1;1\n3;Tre;1;1\n4;;1;1\n");
-        $this->assertSame(2, $import->summary['valid']);
-        $this->assertSame(1, $import->summary['limit']);
+        $this->assertSame(3, $import->summary['valid']);
+        $this->assertSame(0, $import->summary['limit']);
         $this->assertSame(1, $import->summary['error']);
         $this->runImport($import);
-        $this->assertSame(2, InventoryItem::count());
+        $this->assertSame(3, InventoryItem::count());
         $this->assertSame('completed_errors', $import->fresh()->status);
     }
 
-    public function test_value_limit_and_concurrent_manual_creation_are_rechecked_at_execution(): void
+    public function test_concurrent_sku_creation_is_rechecked_at_execution(): void
     {
         $import = $this->mapped("SKU;Nome;Quantita;Prezzo\n1;Uno;1;9999\n2;Due;1;2\n");
-        $this->assertSame(1, $import->summary['limit']);
-        InventoryItem::factory()->create(['retailer_id' => $this->retailer->id, 'zero_price_cents' => 200, 'quantity' => '1']);
+        $this->assertSame(0, $import->summary['limit']);
+        InventoryItem::factory()->create(['retailer_id' => $this->retailer->id, 'sku' => '1', 'zero_price_cents' => 200, 'quantity' => '1']);
         $this->runImport($import);
-        $this->assertSame(0, $import->fresh()->summary['created']);
-        $this->assertSame(1, InventoryItem::count());
+        $this->assertSame(1, $import->fresh()->summary['created']);
+        $this->assertSame(2, InventoryItem::count());
     }
 
     public function test_retry_resume_and_repeated_file_cannot_duplicate_items_without_sku(): void

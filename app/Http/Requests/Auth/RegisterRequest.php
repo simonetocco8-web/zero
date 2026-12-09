@@ -7,7 +7,6 @@ use App\Models\User;
 use App\Services\Company\CompanyRegistrationLookup;
 use App\Support\RegistrationMessages;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\Validator;
 
@@ -51,7 +50,6 @@ class RegisterRequest extends FormRequest
     public function rules(): array
     {
         return RetailerCompanyRequest::companyRules() + [
-            'plan_code' => ['required', Rule::in(['free', 'pro']), Rule::exists('plans', 'code')->where('is_active', true)],
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:'.User::class],
             'password' => ['required', 'confirmed', Password::defaults()],
         ];

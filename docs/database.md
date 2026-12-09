@@ -1,5 +1,7 @@
 # Modello dati — esistente e marketplace pianificato
 
+Per le regole correnti su accesso gratuito, commissione del 5% e spedizioni a carico del mittente, vedere [Condizioni commerciali dal passaggio a Free](marketplace-payments.md#condizioni-commerciali-dal-passaggio-a-free). I riferimenti ai piani a pagamento in questo documento descrivono il sistema precedente.
+
 ## EXISTING — IVA vendite configurabile, 24 ottobre 2026
 
 Aliquote esplicite per merce e spedizione, moderazione, snapshot immutabili e checkout fail-safe: [contratto IVA marketplace](marketplace-vat.md). Questa implementazione supera le descrizioni storiche di IVA meramente descrittiva e spedizione sempre irrisolta per le vendite; commissioni e flussi economici restano invariati.

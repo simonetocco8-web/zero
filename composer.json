@@ -41,8 +41,9 @@
             "composer install",
             "@php -r \"file_exists('.env') || copy('.env.example', '.env');\"",
             "@php -r \"require 'vendor/autoload.php'; (Dotenv\\Dotenv::createArrayBacked(getcwd())->load()['APP_KEY'] ?? '') !== '' || passthru('php artisan key:generate');\"",
-            "@php artisan migrate",
+            "@php artisan migrate --path=database/migrations/0001_01_01_000000_create_users_table.php --path=database/migrations/0001_01_01_000001_create_cache_table.php --path=database/migrations/0001_01_01_000002_create_jobs_table.php --path=database/migrations/2026_10_06_000001_add_role_to_users_table.php --path=database/migrations/2026_10_06_000002_create_retailers_plans_and_subscriptions.php",
             "@php artisan db:seed --class=PlanSeeder",
+            "@php artisan migrate",
             "npm ci",
             "npm run build"
         ],

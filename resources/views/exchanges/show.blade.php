@@ -58,12 +58,6 @@
     @if(session('status'))<x-alert>{{ session('status') }}</x-alert>@endif
     @if($errors->any())<x-alert variant="danger"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></x-alert>@endif
 
-    <x-card class="border-l-4 border-l-brand-600" aria-labelledby="next-action-title">
-        <p id="next-action-title" class="flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-brand-700"><x-icon name="arrow" /> {{ $actionTitle }}</p>
-        <p class="mt-3 text-lg font-semibold" data-next-action>{{ $next }}</p>
-        @include('exchanges.partials.actions')
-    </x-card>
-
     <section aria-labelledby="economic-summary-title">
         <h2 id="economic-summary-title" class="sr-only">Conguaglio economico</h2>
         <dl class="grid grid-cols-2 gap-3 lg:grid-cols-3">
@@ -76,8 +70,21 @@
         @else
             <p class="mt-4 break-words font-semibold">{{ $version->parties_snapshot[$payerSide]['name'] }} paga {{ \App\Support\DisplayMoney::euros($version->difference_cents) }} a {{ $version->parties_snapshot[$payeeSide]['name'] }}.</p>
         @endif
+        @if($version->hasCommissionSnapshot())
+            <p class="mt-3 break-words" data-exchange-commission>
+                Commissione sul solo conguaglio{{ $version->difference_cents > 0 ? ' ('.\App\Support\DisplayMoney::percent($version->commission_snapshot['basis_points']).')' : '' }}
+                <strong>{{ \App\Support\DisplayMoney::euros($version->commission_snapshot['amount_cents']) }}</strong>
+                @if($version->difference_cents > 0) · trattenuta a chi riceve il conguaglio @endif
+            </p>
+        @endif
         @if($version->payment_provisional)<x-alert class="mt-4" title="IVA da definire">Il conguaglio è provvisorio e non può ancora essere pagato. Un conguaglio zero provvisorio richiede una nuova versione con importi definiti.</x-alert>@endif
     </section>
+
+    <x-card class="border-l-4 border-l-brand-600" aria-labelledby="next-action-title">
+        <p id="next-action-title" class="flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-brand-700"><x-icon name="arrow" /> {{ $actionTitle }}</p>
+        <p class="mt-3 text-lg font-semibold" data-next-action>{{ $next }}</p>
+        @include('exchanges.partials.actions')
+    </x-card>
 
     <section aria-labelledby="acceptances-title">
         <h2 id="acceptances-title" class="text-lg font-semibold">Accettazioni {{ $version->acceptances->count() }}/2</h2>
@@ -99,7 +106,7 @@
             <div class="flex items-center justify-center py-1 text-brand-700" aria-hidden="true"><x-icon name="exchange" class="size-8 rotate-90 lg:rotate-0" /></div>
             <x-exchange.party-card :version="$version" :side="$otherSide" label="Tu ricevi" />
         </div>
-        <div class="mt-4"><x-exchange.financial-details :version="$version" /></div>
+        <div class="mt-4"><x-exchange.financial-details :version="$version" :show-commission="false" /></div>
     </section>
 
     <section aria-labelledby="previous-versions-title">

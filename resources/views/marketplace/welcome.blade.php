@@ -15,7 +15,7 @@
                 @foreach([
                     ['icon' => 'box', 'title' => 'Vendi l’invenduto', 'text' => 'Metti in circolo i materiali edili che non utilizzi e libera spazio in magazzino.'],
                     ['icon' => 'wallet', 'title' => 'Trasforma le giacenze in liquidità', 'text' => 'Dai valore alle scorte ferme e crea nuove opportunità per la tua rivendita.'],
-                    ['icon' => 'exchange', 'title' => 'Scambia prodotti', 'text' => 'Con il piano PRO, proponi scambi alle altre rivendite e trova ciò che serve.'],
+                    ['icon' => 'exchange', 'title' => 'Scambia prodotti', 'text' => 'Proponi scambi alle altre rivendite e trova ciò che serve.'],
                 ] as $benefit)
                     <div class="flex gap-4 rounded-2xl border border-line bg-canvas/60 p-5">
                         <span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600"><x-icon :name="$benefit['icon']" /></span>

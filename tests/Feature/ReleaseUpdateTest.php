@@ -41,7 +41,7 @@ class ReleaseUpdateTest extends TestCase
             copy(base_path($path), $this->directory.'/'.$path);
         }
         foreach (glob(database_path('migrations/*.php')) as $path) {
-            if (basename($path) < '2026_10_13_000001_add_marketplace_foundations.php') {
+            if (basename($path) < '2026_12_08_000001_retire_paid_plans.php') {
                 copy($path, $this->directory.'/database/migrations/'.basename($path));
             }
         }
@@ -50,6 +50,8 @@ class ReleaseUpdateTest extends TestCase
         $this->admin->exec('CREATE TABLE `'.$this->database.'`.audit_sentinel (value VARCHAR(40))');
         $this->admin->exec("INSERT INTO `{$this->database}`.audit_sentinel VALUES ('preserve-existing-data')");
         $this->admin->exec('USE `'.$this->database.'`');
+        $this->admin->exec("INSERT INTO plans (code,name,currency,monthly_price_cents,annual_price_cents,max_items,exchange_available,commission_basis_points) VALUES ('free','FREE','EUR',0,0,5,0,200),('custom','Custom','EUR',1200,12000,20,1,100)");
+
         $this->admin->exec("INSERT INTO users (name,email,password,role) VALUES ('Storico','legacy-audit@example.test','hash','retailer')");
         $this->admin->exec("INSERT INTO retailers (user_id,company_name,vat_number,city,status,approved_at) VALUES (1,'Storica','12345678901','Roma','approved','2026-10-16 00:00:00')");
         $this->admin->exec("INSERT INTO inventory_items (retailer_id,name,category,quantity_milliunits,zero_price_cents,province) VALUES (1,'Storico','Categoria storica',1250,12345,'Roma')");
@@ -116,11 +118,26 @@ class ReleaseUpdateTest extends TestCase
         $this->assertTrue($this->update(true)->isSuccessful());
         $receipt = json_decode(file_get_contents($this->directory.'/storage/app/release-updates/'.str_repeat('a', 40).'.json'), true);
         $this->assertSame('completed', $receipt['status']);
+        $this->assertSame(['2026_12_08_000001_retire_paid_plans'], $receipt['pending']);
+        $this->assertSame(500, (int) $this->admin->query("SELECT commission_basis_points FROM plans WHERE code = 'free'")->fetchColumn());
+        $this->assertSame(0, (int) $this->admin->query("SELECT is_active FROM plans WHERE code = 'custom'")->fetchColumn());
+        $this->assertSame(1200, (int) $this->admin->query("SELECT monthly_price_cents FROM plans WHERE code = 'custom'")->fetchColumn());
+
         foreach (['config.php', 'routes-v7.php', 'events.php'] as $cache) {
             $this->assertFileExists($this->directory.'/bootstrap/cache/'.$cache);
         }
         $this->assertNotEmpty(glob($this->directory.'/storage/framework/views/*.php'));
         $this->assertFalse($this->update(true)->isSuccessful());
+    }
+
+    public function test_missing_free_plan_is_reported_without_consuming_the_release(): void
+    {
+        $this->admin->exec("UPDATE plans SET code = 'formerly-free' WHERE code = 'free'");
+        $result = $this->update();
+        $this->assertFalse($result->isSuccessful());
+        $this->assertStringContainsString('exactly one plan with code free is required', $result->getOutput());
+        $this->assertSame(1, (int) $this->admin->query("SELECT is_active FROM plans WHERE code = 'custom'")->fetchColumn());
+        $this->assertFileDoesNotExist($this->directory.'/storage/app/release-updates/'.str_repeat('a', 40).'.json');
     }
 
     public function test_non_additive_or_unreviewed_migrations_and_modified_files_fail_closed(): void

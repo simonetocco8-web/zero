@@ -39,7 +39,7 @@
 @forelse($brands as $brand)<span class="rounded-xl border border-line bg-raised px-5 py-4 font-bold">{{ $brand }}</span>@empty
 <p class="text-muted">I marchi dei prodotti pubblicati compariranno qui.</p>@endforelse
 </div></section>
-<section class="rounded-3xl border border-line bg-brand-50 p-6 sm:p-9"><x-icon name="exchange" class="size-10 text-brand-700" /><h2 class="mt-4 text-3xl">Scambia invece di acquistare.</h2><p class="mt-3 max-w-2xl text-muted">Con ZeroMagazzino PRO puoi proporre scambi tra rivenditori e trasformare le giacenze ferme in nuove opportunità.</p><x-button class="mt-5" :href="route('marketplace.index', ['exchange_available'=>1])">Scopri i prodotti scambiabili</x-button></section>
+<section class="rounded-3xl border border-line bg-brand-50 p-6 sm:p-9"><x-icon name="exchange" class="size-10 text-brand-700" /><h2 class="mt-4 text-3xl">Scambia invece di acquistare.</h2><p class="mt-3 max-w-2xl text-muted">Su ZeroMagazzino puoi proporre scambi tra rivenditori e trasformare le giacenze ferme in nuove opportunità.</p><x-button class="mt-5" :href="route('marketplace.index', ['exchange_available'=>1])">Scopri i prodotti scambiabili</x-button></section>
 @if($exchangeItems->isNotEmpty())<div class="product-rail mt-6" aria-label="Prodotti scambiabili">
 @foreach($exchangeItems as $item)<x-marketplace-card :item="$item" />@endforeach
 </div>@endif

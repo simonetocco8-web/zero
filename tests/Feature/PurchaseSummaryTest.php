@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Actions\SaveCustomerAddress;
-use App\Models\CustomerAddress;
 use App\Models\InventoryItem;
 use App\Models\Plan;
 use App\Models\Retailer;
@@ -21,7 +20,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
 use Tests\Concerns\AdditiveDatabaseMigrations;
 use Tests\TestCase;
 
@@ -34,7 +32,7 @@ class PurchaseSummaryTest extends TestCase
         if (DB::getDriverName() === 'mysql') {
             $this->migrateIsolated();
         } else {
-            $this->artisan('migrate', ['--force' => true]);
+            $this->migrateWithFreePlan();
         }
         $this->beforeApplicationDestroyed(function () {
             RefreshDatabaseState::$migrated = false;
@@ -46,7 +44,7 @@ class PurchaseSummaryTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config(['shipping.enabled' => true, 'shipping.provider' => 'fake']);
+        config(['shipping.enabled' => true, 'shipping.checkout_verified' => true, 'shipping.provider' => 'fake']);
         Queue::fake();
         Http::preventStrayRequests();
         Http::fake();
@@ -118,11 +116,11 @@ class PurchaseSummaryTest extends TestCase
         $this->assertCount(2, $q->request_snapshot['lines']);
         $s = $this->summary();
         $this->assertSame(4000, $s['goods_cents']);
-        $this->assertSame(800, $s['shipping_cents']);
-        $this->assertSame(4800, $s['total_cents']);
+        $this->assertSame(800, $s['shipping_estimate_cents']);
+        $this->assertSame(4000, $s['total_cents']);
         $this->get(route('cart.index'))->assertOk()->assertSee('Modifica spedizione')->assertSee('TEST Standard');
         $this->select($p, true);
-        $this->assertSame(5050, $this->summary()['total_cents']);
+        $this->assertSame(4000, $this->summary()['total_cents']);
         $this->assertDatabaseCount('orders', 0);
         $this->assertDatabaseCount('stock_reservations', 0);
         Http::assertNothingSent();
@@ -140,8 +138,8 @@ class PurchaseSummaryTest extends TestCase
         $this->assertSame(600, $s['shipping_estimate_cents']);
         $this->select($b, true);
         $s = $this->summary();
-        $this->assertSame(1450, $s['shipping_cents']);
-        $this->assertSame(3450, $s['total_cents']);
+        $this->assertSame(1450, $s['shipping_estimate_cents']);
+        $this->assertSame(2000, $s['total_cents']);
     }
 
     public function test_expiry_cart_packaging_and_address_changes_invalidate_visible_selection(): void
@@ -177,7 +175,7 @@ class PurchaseSummaryTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_vat_uses_existing_rounding_and_unknown_transport_tax_prevents_total(): void
+    public function test_vat_uses_existing_rounding_and_seller_transport_tax_does_not_change_total(): void
     {
         $p = $this->product(null, ['unit' => 'kg', 'packing_rule' => 'whole_parcels', 'units_per_parcel_milliunits' => 500, 'zero_price_cents' => 1001, 'vat_treatment' => 'excluded', 'vat_rate_basis_points' => 2200]);
         $this->add($p, '1,5');
@@ -185,31 +183,30 @@ class PurchaseSummaryTest extends TestCase
         $s = $this->summary();
         $this->assertSame(1502, $s['goods_input_cents']);
         $this->assertSame(1832, $s['goods_cents']);
-        $this->assertSame(2632, $s['total_cents']);
+        $this->assertSame(1832, $s['total_cents']);
         $q->update(['rate' => array_replace($q->rate, ['tax_treatment' => null, 'tax_rate_basis_points' => null])]);
         $s = $this->summary();
-        $this->assertNull($s['total_cents']);
+        $this->assertSame(1832, $s['total_cents']);
         $this->assertSame(800, $s['shipping_estimate_cents']);
-        $this->assertTrue($s['tax_pending']);
-        $this->get(route('cart.index'))->assertSee('eventuali imposte')->assertSee('Non ancora disponibile');
+        $this->assertFalse($s['tax_pending']);
+        $this->get(route('cart.index'))->assertSee('Spedizione a carico del venditore');
         $p->update(['vat_treatment' => null, 'vat_rate_basis_points' => null]);
         $this->assertNull($this->summary()['goods_cents']);
     }
 
-    public function test_shipping_review_is_informational_and_does_not_create_a_confirmation_session_or_order(): void
+    public function test_shipping_review_keeps_seller_tariff_out_of_the_payable_amount(): void
     {
-        $this->assertFalse(config('shipping.checkout_verified'));
         $p = $this->product();
         $this->add($p);
         $this->select($p);
-        $r = $this->post(route('checkout.review'), ['modes' => [$p->retailer_id => 'shipping']])->assertOk()->assertViewIs('cart.shipping-review')->assertSee('Riepilogo indicativo')->assertDontSee('Conferma ordine');
-        $r->assertSessionMissing('marketplace_checkout');
-        $this->post(route('checkout.confirm'), ['key' => (string) Str::uuid()])->assertStatus(419);
+        $response = $this->post(route('checkout.review'), ['modes' => [$p->retailer_id => 'shipping']])
+            ->assertOk()->assertViewIs('cart.review')->assertSee('Conferma ordine');
+
+        $quote = $response->viewData('quote');
+        $this->assertSame(1000, $quote['total_cents']);
+        $this->assertSame(600, $quote['groups'][0]['funds_flow_snapshot']['seller_shipping_cost_cents']);
         $this->assertDatabaseCount('orders', 0);
         $this->assertDatabaseCount('stock_reservations', 0);
-        $this->assertDatabaseCount('marketplace_payments', 0);
-        $this->expectException(ValidationException::class);
-        app(MarketplaceQuote::class)->build($this->buyer, [], (new CustomerAddress)->forceFill($this->destination() + ['user_id' => $this->buyer->id]));
     }
 
     public function test_saved_alternate_addresses_and_italian_validation_and_untrusted_amounts(): void
@@ -243,7 +240,7 @@ class PurchaseSummaryTest extends TestCase
         $this->add($p);
         $summary = $this->summary();
         $this->assertSame(611, $summary['shipping_estimate_cents']);
-        $this->assertSame(1611, $summary['total_cents']);
+        $this->assertSame(1000, $summary['total_cents']);
         $address = app(SaveCustomerAddress::class)->handle($this->buyer, $this->destination() + ['label' => 'Casa']);
         $this->assertSame(app(MarketplaceQuote::class)->build($this->buyer, [], $address)['total_cents'], $summary['total_cents']);
         app(MarketplaceCart::class)->cart($this->buyer)->items()->update(['shipping_pricing_mode' => 'dynamic']);

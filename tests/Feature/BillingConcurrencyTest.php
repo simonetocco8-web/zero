@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\BillingCheckout;
 use App\Models\Plan;
 use App\Models\Retailer;
 use App\Models\Subscription;
@@ -23,7 +22,7 @@ class BillingConcurrencyTest extends TestCase
         }
     }
 
-    public function test_mysql_simultaneous_checkouts_share_one_intent_and_idempotency_key(): void
+    public function test_mysql_simultaneous_legacy_checkout_attempts_cannot_create_a_subscription(): void
     {
         if (DB::getDriverName() !== 'mysql') {
             $this->markTestSkipped('Row lock concurrency requires MySQL.');
@@ -39,11 +38,16 @@ class BillingConcurrencyTest extends TestCase
 require getcwd().'/vendor/autoload.php';$app=require getcwd().'/bootstrap/app.php';$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 config(['stripe.secret'=>'unused-test-configuration','stripe.prices.monthly'=>'price_monthly']);
 $app->instance(App\Contracts\StripeBillingGateway::class,new class implements App\Contracts\StripeBillingGateway {
- public function createCheckout(App\Models\BillingCheckout $checkout):array {return ['id'=>'cs_'.$checkout->id,'url'=>'https://checkout.stripe.com/c/pay/'.$checkout->id];}
+ public function createCheckout(App\Models\BillingCheckout $checkout):array {throw new RuntimeException('Unexpected Stripe call.');}
  public function subscription(string $id):App\Data\StripeSubscriptionData {throw new RuntimeException('Not used.');}
 });
 $until=microtime(true)+10;while(!file_exists($argv[2])&&microtime(true)<$until)usleep(10000);
-app(App\Services\Billing\StartStripeCheckout::class)->handle(App\Models\User::findOrFail($argv[1]),'monthly');
+try {
+ app(App\Services\Billing\StartStripeCheckout::class)->handle(App\Models\User::findOrFail($argv[1]),'monthly');
+ exit(1);
+} catch (Illuminate\Auth\Access\AuthorizationException) {
+ exit(0);
+}
 CODE);
         try {
             for ($i = 0; $i < 2; $i++) {
@@ -57,11 +61,7 @@ CODE);
                 $process->wait();
                 $this->assertSame(0, $process->getExitCode(), $process->getErrorOutput());
             }
-            $this->assertSame(1, BillingCheckout::count());
-            $checkout = BillingCheckout::sole();
-            $this->assertSame('open', $checkout->status);
-            $this->assertSame('cs_'.$checkout->id, $checkout->checkout_session_id);
-            $this->assertSame(6900, $checkout->price_cents);
+            $this->assertDatabaseCount('billing_checkouts', 0);
             $this->assertSame('free', $retailer->activeSubscription()->with('plan')->sole()->plan->code);
         } finally {
             foreach ($processes as $process) {

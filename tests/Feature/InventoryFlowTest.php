@@ -51,40 +51,40 @@ class InventoryFlowTest extends TestCase
         $this->assertSame('pending', $item->fresh()->status->value);
     }
 
-    public function test_free_five_product_limit_and_archive_releases_slot(): void
+    public function test_free_users_can_create_more_than_five_products(): void
     {
         for ($i = 0; $i < 5; $i++) {
             $this->item();
-        } $this->post(route('retailer.stock.store'), $this->data())->assertSessionHasErrors('plan');
-        $this->assertDatabaseCount('inventory_items', 5);
+        } $this->post(route('retailer.stock.store'), $this->data())->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('inventory_items', 6);
         $this->patch(route('retailer.stock.archive', InventoryItem::first()))->assertRedirect();
         $this->post(route('retailer.stock.store'), $this->data())->assertSessionHasNoErrors();
     }
 
-    public function test_free_inventory_value_limit_including_fractional_quantities(): void
+    public function test_free_inventory_has_no_value_limit_with_fractional_quantities(): void
     {
         $this->item(['quantity' => '1', 'zero_price_cents' => 999999]);
         $this->post(route('retailer.stock.store'), $this->data(['quantity' => '0.001', 'zero_price' => '10.00']))->assertSessionHasNoErrors();
-        $this->post(route('retailer.stock.store'), $this->data(['quantity' => '0.001', 'zero_price' => '0.01']))->assertSessionHasErrors('quantity');
+        $this->post(route('retailer.stock.store'), $this->data(['quantity' => '0.001', 'zero_price' => '0.01']))->assertSessionHasNoErrors();
     }
 
-    public function test_edit_cannot_exceed_limit_and_does_not_change_item(): void
+    public function test_edits_can_exceed_the_former_free_quota(): void
     {
         $item = $this->item();
-        $this->put(route('retailer.stock.update', $item), $this->data(['quantity' => '101']))->assertSessionHasErrors('quantity');
-        $this->assertSame('1.000', $item->fresh()->quantity);
+        $this->put(route('retailer.stock.update', $item), $this->data(['quantity' => '101']))->assertSessionHasNoErrors();
+        $this->assertSame('101.000', $item->fresh()->quantity);
     }
 
     public function test_prices_and_free_exchange_are_enforced_server_side(): void
     {
         $this->post(route('retailer.stock.store'), $this->data(['list_price' => '99.99']))->assertSessionHasErrors('zero_price');
-        $this->post(route('retailer.stock.store'), $this->data(['exchange_available' => '1']))->assertSessionHasErrors('exchange_available');
+        $this->post(route('retailer.stock.store'), $this->data(['exchange_available' => '1']))->assertSessionHasNoErrors();
         $this->post(route('retailer.stock.store'), $this->data(['zero_price' => '1e3']))->assertSessionHasErrors('zero_price');
     }
 
-    public function test_pro_has_no_limits_and_allows_exchange(): void
+    public function test_retailer_without_subscription_has_no_limits_and_can_enable_exchange(): void
     {
-        $this->retailer->activeSubscription->update(['plan_id' => Plan::where('code', 'pro')->sole()->id]);
+        $this->retailer->activeSubscription->update(['status' => 'cancelled']);
         for ($i = 0; $i < 5; $i++) {
             $this->item();
         } $this->post(route('retailer.stock.store'), $this->data(['quantity' => '1000', 'exchange_available' => '1']))->assertSessionHasNoErrors();
@@ -144,12 +144,12 @@ class InventoryFlowTest extends TestCase
         $this->assertSame(1800, $size[1]);
     }
 
-    public function test_webp_is_converted_and_failed_quota_cleans_new_files(): void
+    public function test_webp_is_converted_and_duplicate_sku_cleans_new_files(): void
     {
-        $this->post(route('retailer.stock.store'), $this->data(['photos' => [$this->photo('webp')]]))->assertSessionHasNoErrors();
+        $this->post(route('retailer.stock.store'), $this->data(['sku' => 'same', 'photos' => [$this->photo('webp')]]))->assertSessionHasNoErrors();
         $this->assertSame(IMAGETYPE_JPEG, getimagesize(Storage::disk('local')->path(InventoryItem::sole()->images()->sole()->path))[2]);
         $before = Storage::disk('local')->allFiles();
-        $this->post(route('retailer.stock.store'), $this->data(['quantity' => '1000', 'photos' => [$this->photo()]]))->assertSessionHasErrors('quantity');
+        $this->post(route('retailer.stock.store'), $this->data(['sku' => 'same', 'photos' => [$this->photo()]]))->assertSessionHasErrors('sku');
         $this->assertSame($before, Storage::disk('local')->allFiles());
     }
 
@@ -197,11 +197,12 @@ class InventoryFlowTest extends TestCase
         $this->patch(route('admin.stock.review', $item), ['decision' => 'published'])->assertSessionHasErrors('decision');
     }
 
-    public function test_published_value_remains_reserved_while_lower_proposal_waits(): void
+    public function test_published_value_stays_visible_and_does_not_prevent_new_stock(): void
     {
         $item = $this->item(['status' => 'published', 'published_at' => now(), 'zero_price_cents' => 1000000]);
         $this->put(route('retailer.stock.update', $item), $this->data(['zero_price' => '1']))->assertSessionHasNoErrors();
-        $this->post(route('retailer.stock.store'), $this->data())->assertSessionHasErrors('quantity');
+        $this->assertSame(1000000, $item->fresh()->zero_price_cents);
+        $this->post(route('retailer.stock.store'), $this->data())->assertSessionHasNoErrors();
     }
 
     public function test_duplicate_sku_and_archived_edits_are_rejected(): void

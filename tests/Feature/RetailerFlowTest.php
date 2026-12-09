@@ -40,24 +40,24 @@ class RetailerFlowTest extends TestCase
         $this->get(route('retailer.sell'))->assertForbidden();
     }
 
-    public function test_pro_request_is_pending_and_does_not_approve_the_company(): void
+    public function test_legacy_pro_request_still_creates_a_free_unapproved_company(): void
     {
         $this->seed(PlanSeeder::class);
         $this->post('/register', $this->registration(['plan_code' => 'pro']))->assertSessionHasNoErrors();
         $retailer = Retailer::sole();
-        $this->assertNull($retailer->activeSubscription);
-        $this->assertSame(6900, $retailer->subscriptions()->sole()->price_cents);
-        $this->get(route('retailer.dashboard'))->assertOk()->assertSee('Piano richiesto: PRO')->assertSee('Profilo in verifica');
+        $this->assertSame('free', $retailer->activeSubscription->plan->code);
+        $this->assertSame(0, $retailer->subscriptions()->sole()->price_cents);
+        $this->get(route('retailer.dashboard'))->assertOk()->assertSee('Gratuito')->assertDontSee('Piano richiesto')->assertSee('Profilo in verifica');
     }
 
     public function test_registration_validation_does_not_create_partial_accounts(): void
     {
         $this->seed(PlanSeeder::class);
-        $this->post('/register', $this->registration(['vat_number' => 'bad', 'plan_code' => 'missing']))->assertSessionHasErrors(['vat_number', 'plan_code']);
+        $this->post('/register', $this->registration(['vat_number' => 'bad', 'plan_code' => 'missing']))->assertSessionHasErrors('vat_number');
         $this->assertDatabaseCount('users', 0);
         $this->assertDatabaseCount('retailers', 0);
         Plan::where('code', 'free')->update(['is_active' => false]);
-        $this->post('/register', $this->registration())->assertSessionHasErrors('plan_code');
+        $this->post('/register', $this->registration())->assertSessionHasErrors('registration_step');
     }
 
     public function test_duplicate_vat_cannot_register_another_account(): void

@@ -203,9 +203,9 @@ class MarketplaceStripeConnectTest extends TestCase
         $this->assertSame('consumed', $this->receive($this->body($o)));
         $this->assertSame('paid', $o->fresh()->status->value);
         foreach ($o->vendorOrders as $v) {
-            $this->assertSame(200, $v->items->first()->commission_basis_points);
-            $this->assertSame(200, $v->items->first()->commission_cents);
-            $this->assertSame(['pending' => 9800, 'available' => 0, 'reserved' => 0], app(MarketplaceLedger::class)->balances($v->retailer, false));
+            $this->assertSame(500, $v->items->first()->commission_basis_points);
+            $this->assertSame(500, $v->items->first()->commission_cents);
+            $this->assertSame(['pending' => 9500, 'available' => 0, 'reserved' => 0], app(MarketplaceLedger::class)->balances($v->retailer, false));
         }
         $this->assertSame(0, (int) InventoryItem::sum('quantity_milliunits'));
         $this->assertDatabaseCount('marketplace_stripe_receipts', 1);
@@ -221,7 +221,7 @@ class MarketplaceStripeConnectTest extends TestCase
         $this->assertSame('consumed', $this->receive($body));
         $this->assertSame('already_paid', $this->receive($this->body($o, 'evt_second_paid')));
         $this->assertDatabaseCount('wallet_transactions', 2);
-        $this->assertSame(50, $o->vendorOrders->first()->items->first()->commission_cents);
+        $this->assertSame(500, $o->vendorOrders->first()->items->first()->commission_cents);
         $this->assertSame(0, (int) InventoryItem::sum('quantity_milliunits'));
     }
 
@@ -238,7 +238,7 @@ class MarketplaceStripeConnectTest extends TestCase
         $this->assertSame(9000, $this->http->requests[0]['params']['line_items'][0]['price_data']['unit_amount']);
         $this->assertSame('consumed', $this->receive($this->body($o)));
         $this->assertSame(1000, (int) DB::table('customer_bonus_entries')->where('bucket', 'spent')->sum('amount_cents'));
-        $this->assertSame(9800, app(MarketplaceLedger::class)->balances($o->vendorOrders->first()->retailer, false)['pending']);
+        $this->assertSame(9500, app(MarketplaceLedger::class)->balances($o->vendorOrders->first()->retailer, false)['pending']);
     }
 
     public function test_expired_session_releases_bonus_and_stock_and_late_payment_requires_reconciliation(): void
@@ -417,7 +417,7 @@ class MarketplaceStripeConnectTest extends TestCase
         if ($credit === 30000) {
             $this->assertCount(0, $this->http->requests);
             $this->assertSame('paid', $p->status);
-            $this->assertSame(29850, app(MarketplaceLedger::class)->balances($b, false)['pending']);
+            $this->assertSame(28500, app(MarketplaceLedger::class)->balances($b, false)['pending']);
 
             return;
         }
@@ -426,7 +426,7 @@ class MarketplaceStripeConnectTest extends TestCase
         $body = json_encode(['id' => 'evt_exchange_paid', 'object' => 'event', 'livemode' => false, 'type' => 'checkout.session.completed', 'data' => ['object' => ['id' => $p->reference, 'mode' => 'payment', 'payment_status' => 'paid', 'payment_intent' => 'pi_exchange_test', 'amount_total' => 30000 - $credit, 'currency' => 'eur', 'metadata' => ['marketplace_kind' => 'exchange', 'marketplace_id' => (string) $v->id, 'marketplace_key' => hash('sha256', $key)]]]]);
         $this->assertSame('confirmed', $this->receive($body));
         $this->assertSame('confirmed', $this->receive($body));
-        $this->assertSame(29850, app(MarketplaceLedger::class)->balances($b, false)['pending']);
+        $this->assertSame(28500, app(MarketplaceLedger::class)->balances($b, false)['pending']);
         $this->assertDatabaseCount('sales', 0);
         $this->assertDatabaseCount('customer_bonus_entries', 0);
         $this->assertSame(0, (int) InventoryItem::sum('quantity_milliunits'));
@@ -440,9 +440,9 @@ class MarketplaceStripeConnectTest extends TestCase
         app(StartMarketplacePayment::class)->handle($o);
         $this->receive($this->body($o));
         $v = $o->vendorOrders->first();
-        $this->assertSame(50, $v->items->first()->commission_cents);
-        $this->assertSame(5, $v->funds_flow_snapshot['commission_tax']['tax_cents']);
-        $this->assertSame(9945, app(MarketplaceLedger::class)->balances($v->retailer, false)['pending']);
+        $this->assertSame(500, $v->items->first()->commission_cents);
+        $this->assertSame(50, $v->funds_flow_snapshot['commission_tax']['tax_cents']);
+        $this->assertSame(9450, app(MarketplaceLedger::class)->balances($v->retailer, false)['pending']);
     }
 
     public function test_late_capture_reconciliation_refunds_only_card_without_reconsuming_bonus_or_stock(): void

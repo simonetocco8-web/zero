@@ -232,14 +232,15 @@ class ExchangePresentationTest extends TestCase
         $queries = DB::getQueryLog();
         DB::disableQueryLog();
         $card = $xpath->query('//*[@data-current-version]//*[@data-exchange-side="a"]')->item(0)->textContent;
-        foreach (['Spedizione', 'Ricadi (VV)', '100,00 €', $b->company_name] as $text) {
+        foreach (['Spedizione', 'Ricadi (VV)', '100,00 €', $a->company_name] as $text) {
             $this->assertStringContainsString($text, $card);
         }
         $financial = $xpath->query('//*[@data-current-version]//details')->item(0);
         $this->assertFalse($financial->hasAttribute('open'));
-        $this->assertStringContainsString('Commissione sul solo conguaglio', $financial->textContent);
+        $commission = $xpath->query('//*[@data-exchange-commission]')->item(0)->textContent;
+        $this->assertStringContainsString('Commissione sul solo conguaglio', $commission);
         $this->assertStringContainsString('Ciascun rivenditore documenta la propria cessione', $financial->textContent);
-        $this->assertStringContainsString(DisplayMoney::euros($e->currentVersion->commission_snapshot['amount_cents']), $financial->textContent);
+        $this->assertStringContainsString(DisplayMoney::euros($e->currentVersion->commission_snapshot['amount_cents']), $commission);
         foreach ($queries as $query) {
             $this->assertDoesNotMatchRegularExpression('/from ["`]?inventory_(items|images)/i', $query['query']);
         }

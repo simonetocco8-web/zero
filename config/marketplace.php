@@ -16,6 +16,7 @@ $integer = static function (string $key, ?int $default = null): ?int {
 return [
     // PDF v1.0: approval of rules does not enable live collection.
     'provider' => 'stripe_connect',
+    'external_sales_cutover_utc' => env('MARKETPLACE_EXTERNAL_SALES_CUTOVER_UTC'),
     'commission_tax' => ['treatment' => env('MARKETPLACE_COMMISSION_VAT_TREATMENT'), 'rate_basis_points' => $integer('MARKETPLACE_COMMISSION_VAT_BASIS_POINTS')],
     'stripe' => [
         'secret' => env('MARKETPLACE_STRIPE_SECRET'),
@@ -32,14 +33,14 @@ return [
     'economic_rules' => [
         'execution_mode' => env('MARKETPLACE_EXECUTION_MODE', 'disabled'),
         'funds_flow' => env('MARKETPLACE_FUNDS_FLOW', 'stripe_connect_separate_charges_transfers'),
-        'sale_commission_basis_points' => ['free' => 200, 'pro' => 50],
+        'sale_commission_basis_points' => 500,
         'sale_commission_base' => env('MARKETPLACE_SALE_COMMISSION_BASE', 'taxable_goods_excluding_shipping'),
-        'exchange_commission_basis_points' => $integer('MARKETPLACE_EXCHANGE_COMMISSION_BASIS_POINTS', 50),
+        'exchange_commission_basis_points' => 500,
         'exchange_commission_base' => env('MARKETPLACE_EXCHANGE_COMMISSION_BASE', 'paid_difference'),
         'exchange_commission_charged_to' => env('MARKETPLACE_EXCHANGE_COMMISSION_CHARGED_TO', 'payee'),
         'vat_rules' => env('MARKETPLACE_VAT_RULES', 'descriptive_snapshots_v1'),
         'invoicing_rules' => env('MARKETPLACE_INVOICING_RULES', 'retailer_goods_platform_service_v1'),
-        'shipping_rules' => env('MARKETPLACE_SHIPPING_RULES', 'buyer_sales_receiver_exchange_v1'),
+        'shipping_rules' => 'seller_sales_sender_exchange_v2',
         'cancellation_rules' => env('MARKETPLACE_CANCELLATION_RULES', 'pre_dispatch_review_v1'),
         'refund_rules' => env('MARKETPLACE_REFUND_RULES', 'full_pre_dispatch_review_after_v1'),
     ],

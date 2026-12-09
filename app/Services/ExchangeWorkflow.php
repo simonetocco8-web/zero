@@ -68,14 +68,15 @@ class ExchangeWorkflow
 
                 return $existing;
             }
-            $plans = ['a' => $this->rules->eligible($retailers[$aId]), 'b' => $this->rules->eligible($retailers[$bId])];
+            $this->rules->eligible($retailers[$aId]);
+            $this->rules->eligible($retailers[$bId]);
             $ids = $this->inputIds($input);
             if (! in_array($requested->id, array_map('intval', array_column($input['lines']['b'] ?? [], 'inventory_item_id')), true)) {
                 $this->rules->fail('lines', 'La proposta iniziale deve includere il prodotto richiesto.');
             }
             $products = $this->products($ids, [$aId, $bId], $retailers);
             $expiry = $this->expiry();
-            [$snapshot,$lines] = $this->rules->proposal($input, $retailers[$aId], $retailers[$bId], $products, $plans, $expiry, $actor);
+            [$snapshot,$lines] = $this->rules->proposal($input, $retailers[$aId], $retailers[$bId], $products, $expiry, $actor);
             $e = Exchange::create(['uuid' => (string) Str::uuid(), 'request_key' => $key, 'request_hash' => $hash, 'retailer_a_id' => $aId, 'retailer_b_id' => $bId, 'requested_item_id' => $requested->id, 'status' => 'proposed', 'expires_at' => $expiry]);
             $this->version($e, $actor, $input, $snapshot, $lines, 1);
             $this->event($e, 'proposed', $actor);
@@ -177,10 +178,11 @@ class ExchangeWorkflow
             }
             $this->current($e, $v, (int) ($input['base_version_id'] ?? 0), $input['base_summary_hash'] ?? '');
             $this->open($e);
-            $plans = ['a' => $this->rules->eligible($rs[$e->retailer_a_id]), 'b' => $this->rules->eligible($rs[$e->retailer_b_id])];
+            $this->rules->eligible($rs[$e->retailer_a_id]);
+            $this->rules->eligible($rs[$e->retailer_b_id]);
             $this->stock->release($v);
             $expiry = $this->expiry();
-            [$snapshot,$rows] = $this->rules->proposal($input, $rs[$e->retailer_a_id], $rs[$e->retailer_b_id], $products, $plans, $expiry, $actor);
+            [$snapshot,$rows] = $this->rules->proposal($input, $rs[$e->retailer_a_id], $rs[$e->retailer_b_id], $products, $expiry, $actor);
             $new = $this->version($e, $actor, $input, $snapshot, $rows, $v->number + 1);
             foreach ([$v->delivery_a, $v->delivery_b] as $oldDelivery) {
                 if ($ref = $oldDelivery['shipping_quote']['id'] ?? null) {
@@ -206,6 +208,9 @@ class ExchangeWorkflow
             }
             app(MarketplaceEconomicRules::class)->exchange();
             $this->open($e);
+            if (! $v->hasCurrentCommercialTerms()) {
+                $this->rules->fail('exchange', 'Crea una controproposta per applicare le nuove condizioni di commissione e spedizione.');
+            }
             if ($v->difference_cents === 0 && $v->payment_provisional) {
                 $this->rules->fail('tax', 'I totali provvisori non dimostrano un conguaglio zero. Crea una nuova versione con fiscalità e importi definiti prima di accettare.');
             }
@@ -234,7 +239,6 @@ class ExchangeWorkflow
                     $recipient = $rs[$side === 'a' ? $e->retailer_b_id : $e->retailer_a_id];
                     $shipment = $lines->where('side', $side)->map(fn ($row) => ['product' => $products[$row->inventory_item_id], 'quantity_milliunits' => $row->quantity_milliunits])->values()->all();
                     $shipping->valid(User::findOrFail($ref['owner_user_id']), $ref['id'], $owner, $shipment, $shipping->origin($recipient), $ref['context'], true);
-                    // Until fiscal/funds-flow approval, dynamic shipping exchanges remain informational.
                     $shipping->checkoutAllowed();
                 }
             }
