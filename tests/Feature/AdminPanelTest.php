@@ -86,7 +86,7 @@ class AdminPanelTest extends TestCase
         $retailer = $this->approved();
         $item = $this->pendingItem($retailer);
         $payout = PayoutRequest::factory()->create(['retailer_id' => $retailer->id, 'iban' => 'IT60X0542811101000000123456']);
-        $this->actingAs($this->admin)->get(route('admin.retailers'))->assertOk()->assertSee('SOSPENDI')->assertSee('<dialog', false)->assertSee('Stato pagamento');
+        $this->actingAs($this->admin)->get(route('admin.retailers'))->assertOk()->assertSee('SOSPENDI')->assertSee('<dialog', false)->assertSee('Gratuito');
         $this->get(route('admin.stock'))->assertOk()->assertSee('APPROVA E PUBBLICA')->assertSee('<dialog', false);
         $this->get(route('admin.payouts'))->assertOk()->assertSee('SEGNA COME PAGATO')->assertSee('3456')->assertDontSee('IT60X0542811101000000123456')->assertSee('Riferimento disposizione bancaria');
     }

@@ -37,11 +37,11 @@
     ::selection { @apply bg-brand-600 text-canvas; }
 }
 @layer components {
-    .btn { @apply inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed; }
+    .btn { @apply inline-flex text-center whitespace-normal min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed; }
     .btn-primary { @apply bg-brand-600 text-brand-950 hover:bg-brand-700; }
     .btn-secondary { @apply border border-control bg-surface text-ink hover:bg-raised; }
     .btn-danger { @apply bg-red-700 text-white hover:bg-red-800; }
-    .field { @apply block w-full min-h-11 rounded-xl border-control bg-canvas text-ink shadow-sm focus:border-brand-600 focus:ring-brand-600; }
+    .field { @apply block w-full min-w-0 min-h-11 text-base rounded-xl border-control bg-canvas text-ink shadow-sm focus:border-brand-600 focus:ring-brand-600; }
     input[type="file"] { @apply min-h-11 py-2; }
     .field-label { @apply block mb-1.5 text-sm font-medium text-ink; }
     .nav-item { @apply flex min-h-11 items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium; }

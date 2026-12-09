@@ -59,6 +59,7 @@ class FinanceConcurrencyTest extends TestCase
 require getcwd().'/vendor/autoload.php';
 $app=require getcwd().'/bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+config(require getcwd()."/tests/Fixtures/marketplace-rules.php");
 $until=microtime(true)+10;while(!file_exists($argv[2])&&microtime(true)<$until)usleep(10000);
 try {
  if($argv[3]==='payout') app(App\Actions\RequestPayout::class)->handle(App\Models\User::findOrFail($argv[1]));
@@ -86,7 +87,7 @@ CODE);
             $this->assertSame(1, Sale::count());
             $this->assertSame($operation === 'payout' ? 1 : 0, $retailer->payoutRequests()->count());
             $this->assertSame($operation === 'refund' ? 4 : ($operation === 'payout' ? 3 : 2), $retailer->walletTransactions()->count());
-            $this->assertSame($operation === 'sale' ? 9800 : 0, app(WalletBalance::class)->availableCents($retailer));
+            $this->assertSame($operation === 'sale' ? 9500 : 0, app(WalletBalance::class)->availableCents($retailer));
         } finally {
             foreach ($processes as $process) {
                 if ($process->isRunning()) {

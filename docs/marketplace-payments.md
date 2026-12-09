@@ -1,5 +1,16 @@
 # Pagamenti marketplace — decisioni correnti
 
+## Condizioni commerciali dal passaggio a Free
+
+La piattaforma è gratuita per tutte le aziende approvate. Vendita, scambio e caricamento delle giacenze sono disponibili senza abbonamento. La commissione è del 5% sull’imponibile della merce venduta oppure sul solo conguaglio. La piattaforma la trattiene al venditore o all’azienda che riceve il conguaglio. Il riepilogo mostra l’aliquota e l’importo prima della conferma. Se il conguaglio è zero, la commissione è zero.
+
+Nelle vendite il venditore paga direttamente il trasporto. Negli scambi ciascuna azienda paga il vettore per la propria spedizione. Le tariffe del corriere sono stime e restano fuori dagli importi incassati dal marketplace. Nei nuovi ordini il costo a carico del venditore è registrato in `funds_flow_snapshot.seller_shipping_cost_cents`. Le proposte pendenti con condizioni precedenti richiedono una controproposta. Ordini e scambi già accettati mantengono le condizioni registrate.
+
+La migrazione disattiva il catalogo dei piani a pagamento. I webhook continuano a registrare lo stato degli abbonamenti Stripe precedenti. Prima del passaggio in produzione, verificare nel conto Stripe Billing gli abbonamenti ricorrenti e le eventuali sessioni Checkout ancora aperte. Terminare i rinnovi e le sessioni relativi ai piani dismessi direttamente su Stripe. I pagamenti di vendita e conguaglio continuano a usare Stripe Connect secondo la configurazione dell’ambiente.
+
+Le sezioni seguenti documentano anche le regole applicate prima del passaggio a Free.
+
+
 ## Tipi della configurazione economica
 
 Le cinque variabili env numeriche (commissione conguaglio, TTL checkout/conguaglio, durata proposta e aliquota IVA servizio) vengono normalizzate a `int` prima di entrare nella config, anche tramite `.env` o variabili esportate dalla CI e dopo `config:cache`. IVA servizio assente/vuota resta `null`; zero esplicito resta `0`. Valori malformati, frazionari, scientifici o oltre il range degli interi PHP vengono rifiutati, senza convertirli silenziosamente a zero. I limiti commerciali restano validati dal dominio. Nessuna attivazione dei pagamenti deriva dalla normalizzazione.

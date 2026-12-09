@@ -18,7 +18,7 @@ class MarketplaceNotificationQueueTest extends TestCase
     {
         parent::setUp();
         config(['database.connections.notice_test' => ['driver' => 'sqlite', 'database' => ':memory:', 'foreign_key_constraints' => true], 'database.default' => 'notice_test']);
-        $this->artisan('migrate', ['--database' => 'notice_test', '--force' => true])->assertSuccessful();
+        $this->migrateWithFreePlan('notice_test');
         Mail::fake();
     }
 

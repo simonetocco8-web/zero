@@ -154,12 +154,8 @@ class ImportWorkflow
             abort_unless(($import->editable() || $import->status === 'validating') && isset($import->settings['category_mode']), 409);
             $retailer = $user->retailer;
             $items = $retailer->inventoryItems()->withTrashed()->get();
-            $subscription = $retailer->activeSubscription()->with('plan')->first();
-            $plan = $subscription?->plan;
-            if (! $plan) {
-                $this->fail('plan', 'È necessario un piano attivo.');
-            }
-            $snapshot = new ValidationSnapshot($subscription, $plan, Category::all()->keyBy('id'));
+            $plan = new Plan(config('plans.free'));
+            $snapshot = new ValidationSnapshot($plan, Category::all()->keyBy('id'));
             $capacity = new InventoryCapacity($plan, $items);
             $beforeUsage = $capacity->usage();
             $categoryIndex = array_column($import->settings['category_links'] ?? [], 'id', 'source');
@@ -283,11 +279,7 @@ class ImportWorkflow
             $user = $retailer->user;
             Gate::forUser($user)->authorize('create', InventoryItem::class);
             $import->update(['status' => 'processing', 'heartbeat_at' => now(), 'failure' => null]);
-            $plan = $retailer->activeSubscription()->with('plan')->lockForUpdate()->first()?->plan;
-            if (! $plan) {
-                $this->fail('plan', 'Piano non attivo: riprendi dopo averlo riattivato.');
-            }
-            $capacity = new InventoryCapacity(Plan::sharedLock()->findOrFail($plan->id), $retailer->inventoryItems()->withTrashed()->lockForUpdate()->get());
+            $capacity = new InventoryCapacity(new Plan(config('plans.free')), $retailer->inventoryItems()->withTrashed()->lockForUpdate()->get());
             $rows = $import->rows()->where('status', 'valid')->whereNull('processed_at')->orderBy('id')->limit(config('inventory_imports.chunk_size'))->lockForUpdate()->get();
             foreach ($rows as $row) {
                 try {

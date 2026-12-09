@@ -9,6 +9,7 @@ use App\Models\Plan;
 use App\Models\Retailer;
 use App\Models\Sale;
 use App\Models\SaleItem;
+use App\Models\Subscription;
 use App\Models\WalletTransaction;
 use App\Support\MoneyMath;
 use Brick\Math\BigDecimal;
@@ -42,23 +43,22 @@ class SaleAccounting
             }
             $sale = Sale::create(['provider' => $data['provider'], 'external_order_id' => $data['external_order_id'], 'status' => 'paid', 'currency' => 'EUR', 'total_cents' => 0, 'ordered_at' => $data['timestamp'], 'paid_at' => $data['timestamp']]);
             $total = BigInteger::zero();
+            $usesHistoricalRate = $this->usesHistoricalRate($data['timestamp']);
+            $rates = [];
             foreach ($data['items'] as $line) {
                 $product = InventoryItem::withTrashed()->whereKey($line['inventory_item_id'])->where('retailer_id', $line['retailer_id'])->lockForUpdate()->first();
                 if (! $product || $product->currency !== 'EUR') {
                     $this->invalid('items', 'Prodotto e rivenditore non corrispondono, oppure valuta non supportata.');
                 }
-                $retailer = Retailer::findOrFail($line['retailer_id']);
-                $subscription = $retailer->subscriptions()->whereIn('status', ['active', 'cancelled', 'expired'])->where('starts_at', '<=', $data['timestamp'])->where(fn ($q) => $q->whereNull('ends_at')->orWhere('ends_at', '>', $data['timestamp']))->where(fn ($q) => $q->whereNull('cancelled_at')->orWhere('cancelled_at', '>', $data['timestamp']))->orderByDesc('starts_at')->orderByDesc('id')->lockForUpdate()->first();
-                if (! $subscription) {
-                    $this->invalid('plan', 'Nessun piano valido alla data della vendita.');
-                }
-                $plan = Plan::whereKey($subscription->plan_id)->sharedLock()->firstOrFail();
                 $gross = MoneyMath::lineTotalCents($line['unit_price_cents'], $line['quantity_milliunits']) - $line['discount_cents'];
                 if ($gross < 0) {
                     $this->invalid('discount_cents', 'Lo sconto supera il valore della riga.');
                 }
-                $commission = MoneyMath::commissionCents($gross, app(MarketplaceCommission::class)->saleRate($plan->code));
-                $item = $sale->items()->create([...$line, 'name' => $product->name, 'sku' => $product->sku, 'unit' => $product->unit, 'currency' => 'EUR', 'line_total_cents' => $gross, 'commission_basis_points' => app(MarketplaceCommission::class)->saleRate($plan->code), 'commission_cents' => $commission, 'net_cents' => $gross - $commission]);
+                $commissionRate = $rates[$line['retailer_id']] ??= $usesHistoricalRate
+                    ? $this->historicalRate($line['retailer_id'], $data['timestamp'])
+                    : app(MarketplaceCommission::class)->saleRate();
+                $commission = MoneyMath::commissionCents($gross, $commissionRate);
+                $item = $sale->items()->create([...$line, 'name' => $product->name, 'sku' => $product->sku, 'unit' => $product->unit, 'currency' => 'EUR', 'line_total_cents' => $gross, 'commission_basis_points' => $commissionRate, 'commission_cents' => $commission, 'net_cents' => $gross - $commission]);
                 $available = CarbonImmutable::parse($data['timestamp'])->addDays(config('finance.credit_maturation_days', 0));
                 $this->movement($item, $event, 'sale_credit', $gross, 'sale:'.$item->id.':credit', $available, 'Vendita');
                 $this->movement($item, $event, 'commission', -$commission, 'sale:'.$item->id.':commission', $available, 'Commissione vendita');
@@ -69,6 +69,40 @@ class SaleAccounting
 
             return $sale->load('items');
         }, 5);
+    }
+
+    private function usesHistoricalRate(string $timestamp): bool
+    {
+        $cutover = config('marketplace.external_sales_cutover_utc');
+        $instant = is_string($cutover) && preg_match('/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/D', $cutover)
+            ? \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:s\Z', $cutover, new \DateTimeZone('UTC'))
+            : false;
+        if (! $instant || $instant->format('Y-m-d\TH:i:s\Z') !== $cutover) {
+            $this->invalid('timestamp', 'Data di passaggio UTC mancante o non valida per le vendite esterne.');
+        }
+
+        return $timestamp < $instant->format('Y-m-d H:i:s');
+    }
+
+    private function historicalRate(int $retailer, string $timestamp): int
+    {
+        $subscriptions = Subscription::where('retailer_id', $retailer)
+            ->whereIn('status', ['active', 'cancelled', 'expired'])
+            ->where('starts_at', '<=', $timestamp)
+            ->where(fn ($query) => $query->whereNull('ends_at')->orWhere('ends_at', '>', $timestamp))
+            ->where(fn ($query) => $query->whereNull('cancelled_at')->orWhere('cancelled_at', '>', $timestamp))
+            ->lockForUpdate()
+            ->limit(2)
+            ->get();
+        $code = $subscriptions->count() === 1
+            ? Plan::whereKey($subscriptions->sole()->plan_id)->sharedLock()->value('code')
+            : null;
+
+        return match ($code) {
+            'free' => 200,
+            'pro' => 50,
+            default => $this->invalid('plan', 'Condizioni originarie della vendita esterna non verificabili.'),
+        };
     }
 
     public function refund(array|FinancialEventData $input): Sale

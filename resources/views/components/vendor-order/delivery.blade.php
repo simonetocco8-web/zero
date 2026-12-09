@@ -1,7 +1,8 @@
 @props(['vendor'])
 @php
     $address = $vendor->address_snapshot;
-    $taxes = $vendor->items->map(fn($item) => $item->tax_snapshot['shipping_tax'] ?? null)->filter(fn($tax) => is_array($tax))->unique(fn($tax) => ($tax['treatment'] ?? '').':'.($tax['rate_basis_points'] ?? 'unknown'));
+    $sellerPays = data_get($vendor, 'funds_flow_snapshot.shipping_payer') === 'seller';
+    $taxes = $vendor->items->map(fn($item) => $sellerPays ? ($item->product_snapshot['seller_shipping_tax'] ?? null) : ($item->tax_snapshot['shipping_tax'] ?? null))->filter(fn($tax) => is_array($tax))->unique(fn($tax) => ($tax['treatment'] ?? '').':'.($tax['rate_basis_points'] ?? 'unknown'));
 @endphp
 <x-card aria-labelledby="vendor-delivery-title">
     <h2 id="vendor-delivery-title" class="flex items-center gap-2"><x-icon :name="$vendor->delivery_mode === 'shipping' ? 'box' : 'building'" /> Consegna</h2>
@@ -18,7 +19,11 @@
             </address>
         @else<p class="mt-4 text-sm text-muted">Indirizzo non disponibile nello storico.</p>@endif
         <dl class="mt-5 space-y-3 text-sm">
-            <div class="flex flex-wrap justify-between gap-2"><dt>Costo spedizione con imposte</dt><dd class="font-semibold">{{ \App\Support\DisplayMoney::euros($vendor->shipping_cents) }}</dd></div>
+            @if($sellerPays)
+                <div><dt class="text-muted">Pagamento del trasporto</dt><dd>Direttamente al vettore, a carico del venditore</dd></div>
+            @else
+                <div class="flex flex-wrap justify-between gap-2"><dt>Costo spedizione con imposte</dt><dd class="font-semibold">{{ \App\Support\DisplayMoney::euros($vendor->shipping_cents) }}</dd></div>
+            @endif
             <div><dt class="text-muted">IVA spedizione</dt><dd class="mt-1">@forelse($taxes as $tax)<p>{{ $tax['description'] ?? 'IVA da definire' }}@if(in_array($tax['treatment'] ?? null, ['included', 'excluded'], true) && isset($tax['rate_basis_points'])) · {{ str_replace('.', ',', \App\Support\DisplayMoney::percent($tax['rate_basis_points'])) }}@endif</p>@empty Da definire nello storico @endforelse</dd></div>
         </dl>
     @else

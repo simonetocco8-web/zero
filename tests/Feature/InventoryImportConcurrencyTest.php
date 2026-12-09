@@ -46,11 +46,11 @@ class InventoryImportConcurrencyTest extends TestCase
 
     public static function races(): array
     {
-        return ['same job twice' => [true], 'two different imports for final free slot' => [false]];
+        return ['same job twice' => [true], 'two different imports without quota' => [false]];
     }
 
     #[DataProvider('races')]
-    public function test_mysql_parallel_imports_preserve_quota_and_exactly_once_rows(bool $same): void
+    public function test_mysql_parallel_imports_process_each_row_exactly_once(bool $same): void
     {
         if (DB::getDriverName() !== 'mysql') {
             $this->markTestSkipped('Requires real MySQL row locks.');
@@ -87,11 +87,10 @@ CODE);
                 $process->wait();
                 $this->assertSame(0, $process->getExitCode(), $process->getErrorOutput());
             }
-            $this->assertSame(5, $retailer->inventoryItems()->count());
-            $this->assertSame(1, InventoryImportRow::whereNotNull('inventory_item_id')->count());
-            if (! $same) {
-                $this->assertSame(1, InventoryImportRow::where('status', 'error')->count());
-            }
+            $imported = $same ? 1 : 2;
+            $this->assertSame(4 + $imported, $retailer->inventoryItems()->count());
+            $this->assertSame($imported, InventoryImportRow::whereNotNull('inventory_item_id')->count());
+            $this->assertSame(0, InventoryImportRow::where('status', 'error')->count());
         } finally {
             foreach ($processes as $process) {
                 if ($process->isRunning()) {

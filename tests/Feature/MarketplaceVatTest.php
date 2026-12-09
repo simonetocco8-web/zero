@@ -101,20 +101,20 @@ class MarketplaceVatTest extends TestCase
         app(MarketplaceCart::class)->save($buyer, $pro, '1', 'shipping');
         $order = $this->order($buyer);
         $this->assertFalse($order->totals_provisional);
-        $this->assertSame(22000, $order->taxable_cents);
-        $this->assertSame(4720, $order->tax_cents);
-        $this->assertSame(2320, $order->shipping_cents);
-        $this->assertSame(26720, $order->total_cents);
+        $this->assertSame(20000, $order->taxable_cents);
+        $this->assertSame(4400, $order->tax_cents);
+        $this->assertSame(0, $order->shipping_cents);
+        $this->assertSame(24400, $order->total_cents);
         $vendors = $order->vendorOrders()->get()->keyBy('retailer_id');
-        $this->assertSame(200, $vendors[$free->retailer_id]->funds_flow_snapshot['commission_cents']);
-        $this->assertSame(50, $vendors[$pro->retailer_id]->funds_flow_snapshot['commission_cents']);
+        $this->assertSame(500, $vendors[$free->retailer_id]->funds_flow_snapshot['commission_cents']);
+        $this->assertSame(500, $vendors[$pro->retailer_id]->funds_flow_snapshot['commission_cents']);
         $this->assertSame(10000, $vendors[$pro->retailer_id]->items()->sole()->tax_snapshot['commission_base_cents']);
         $this->assertNull($vendors[$free->retailer_id]->funds_flow_snapshot['commission_tax']['tax_cents']);
         app(StartMarketplacePayment::class)->handle($order);
         $payment = $order->payment()->sole();
         $this->assertSame('fake_marketplace', $payment->provider);
         $this->assertTrue($payment->simulated);
-        $this->assertSame('consumed', app(ApplyMarketplacePaymentResult::class)->handle($order, 'vat-paid', $payment->reference, 'paid', 26720, 'EUR'));
+        $this->assertSame('consumed', app(ApplyMarketplacePaymentResult::class)->handle($order, 'vat-paid', $payment->reference, 'paid', 24400, 'EUR'));
         $this->actingAs($buyer)->get(route('orders.show', $order))->assertOk()->assertSee('IVA spedizione')->assertSee('Base commissione');
     }
 
@@ -146,15 +146,15 @@ class MarketplaceVatTest extends TestCase
         $line = $quote['groups'][0]['items'][0];
         $this->assertSame(1249, $line['subtotal_cents']);
         $this->assertSame(53, $line['tax_snapshot']['tax_cents']);
-        $this->assertSame(100, $line['tax_snapshot']['shipping_tax']['tax_cents']);
-        $this->assertSame(1100, $quote['shipping_cents']);
-        $this->assertSame(2402, $quote['total_cents']);
-        $this->assertSame(25, $line['commission_cents']);
+        $this->assertSame(100, $line['product_snapshot']['seller_shipping_tax']['tax_cents']);
+        $this->assertSame(0, $quote['shipping_cents']);
+        $this->assertSame(1302, $quote['total_cents']);
+        $this->assertSame(62, $line['commission_cents']);
     }
 
-    public function test_missing_shipping_or_goods_tax_stays_provisional_and_cannot_be_paid(): void
+    public function test_missing_goods_tax_stays_provisional_and_cannot_be_paid(): void
     {
-        foreach ([['vat_rate_basis_points' => null], ['shipping_vat_treatment' => null], ['shipping_vat_rate_basis_points' => null]] as $missing) {
+        foreach ([['vat_rate_basis_points' => null], ['vat_treatment' => null]] as $missing) {
             $buyer = User::factory()->create(['role' => 'customer']);
             $product = $this->product($missing);
             config(['marketplace.tax_rates_basis_points' => ['excluded' => 2200]]);
@@ -202,7 +202,7 @@ class MarketplaceVatTest extends TestCase
             $this->assertArrayHasKey('checkout', $e->errors());
         }
         $this->assertSame($before, $line->fresh()->tax_snapshot);
-        $this->assertSame(13300, $order->fresh()->total_cents);
+        $this->assertSame(12200, $order->fresh()->total_cents);
         $this->assertDatabaseCount('orders', 1);
     }
 

@@ -89,9 +89,17 @@ try {
         throw new RuntimeException('First installation requires an empty database.');
     }
 
+    // The transition requires the catalog to exist before it runs on a fresh install.
+    $catalogMigration = 'database/migrations/2026_10_06_000002_create_retailers_plans_and_subscriptions.php';
+    $initialPaths = array_values(array_filter(array_map(
+        fn (string $file): string => 'database/migrations/'.basename($file),
+        glob($root.'/database/migrations/*.php')
+    ), fn (string $file): bool => $file <= $catalogMigration));
+
     $commands = [
-        ['migrate', ['--force' => true]],
+        ['migrate', ['--path' => $initialPaths, '--force' => true]],
         ['db:seed', ['--class' => 'Database\\Seeders\\PlanSeeder', '--force' => true]],
+        ['migrate', ['--force' => true]],
         // Eseguire e verificare separatamente i comandi di cache richiesti.
         ['optimize', ['--except' => 'config,routes,views']],
         ['config:cache', []],

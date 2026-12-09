@@ -22,6 +22,16 @@ class ExchangeVersion extends Model
         return ['value_a_cents' => ExactIntegerCast::class, 'value_b_cents' => ExactIntegerCast::class, 'difference_cents' => ExactIntegerCast::class, 'delivery_a' => 'array', 'delivery_b' => 'array', 'tax_snapshot' => 'array', 'commission_snapshot' => 'array', 'parties_snapshot' => 'array', 'payment_provisional' => 'boolean', 'expires_at' => 'immutable_datetime'];
     }
 
+    public function hasCurrentCommercialTerms(): bool
+    {
+        return ($this->commission_snapshot['policy'] ?? null) === 'approved_difference_v2';
+    }
+
+    public function hasCommissionSnapshot(): bool
+    {
+        return $this->hasCurrentCommercialTerms() || ($this->commission_snapshot['policy'] ?? null) === 'approved_difference_v1';
+    }
+
     public function exchange(): BelongsTo
     {
         return $this->belongsTo(Exchange::class);

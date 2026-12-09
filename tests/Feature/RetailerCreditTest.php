@@ -185,7 +185,7 @@ class RetailerCreditTest extends TestCase
         $this->assertSame(20000, app(RetailerCredit::class)->available($r));
     }
 
-    public function test_credit_only_difference_books_full_recipient_amount_and_half_percent_fee_once(): void
+    public function test_credit_only_difference_books_full_recipient_amount_and_five_percent_fee_once(): void
     {
         [$a, $b, $v] = $this->exchange(30000);
         $this->mock(ExchangePaymentGatewayInterface::class)->shouldNotReceive('createDifferenceIntent');
@@ -193,8 +193,8 @@ class RetailerCreditTest extends TestCase
         app(StartExchangeDifferencePayment::class)->handle($v);
         $this->assertSame(0, $v->fresh()->payment->card_cents);
         $this->assertSame('confirmed', $v->exchange->fresh()->status->value);
-        $this->assertSame(150, $v->commission_snapshot['amount_cents']);
-        $this->assertSame(29850, app(MarketplaceLedger::class)->balances($b)['pending']);
+        $this->assertSame(1500, $v->commission_snapshot['amount_cents']);
+        $this->assertSame(28500, app(MarketplaceLedger::class)->balances($b)['pending']);
         $this->assertSame(1, WalletTransaction::where('operation_kind', 'exchange_difference_credit_spend')->count());
         app(ExchangeWorkflow::class)->locked($v->exchange, function () use ($v) {
             app(RetailerCredit::class)->reverse($v, 30000, 'assisted-return');
@@ -227,7 +227,7 @@ class RetailerCreditTest extends TestCase
         $this->assertSame('confirmed', $apply->handle($v, 'paid', $p->reference, 'paid', 30000, 'EUR'));
         $this->assertSame('already_paid', $apply->handle($v, 'retry', $p->reference, 'paid', 30000, 'EUR'));
         $this->assertSame(0, app(RetailerCredit::class)->available($a));
-        $this->assertSame(29850, app(MarketplaceLedger::class)->balances($b)['pending']);
+        $this->assertSame(28500, app(MarketplaceLedger::class)->balances($b)['pending']);
     }
 
     public function test_customer_bonus_cannot_be_used_by_retailer_and_real_credit_is_not_used_in_simulation(): void

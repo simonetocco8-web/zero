@@ -35,7 +35,7 @@ class SendcloudShippingIntegrationTest extends TestCase
         if (DB::getDriverName() === 'mysql') {
             $this->migrateIsolated();
         } else {
-            $this->artisan('migrate', ['--force' => true]);
+            $this->migrateWithFreePlan();
         }
         $this->beforeApplicationDestroyed(function () {
             RefreshDatabaseState::$migrated = false;
@@ -45,7 +45,7 @@ class SendcloudShippingIntegrationTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config(['shipping.enabled' => true, 'shipping.provider' => 'sendcloud', 'shipping.sendcloud.public_key' => 'test-public', 'shipping.sendcloud.private_key' => 'test-private']);
+        config(['shipping.enabled' => true, 'shipping.checkout_verified' => true, 'shipping.provider' => 'sendcloud', 'shipping.sendcloud.public_key' => 'test-public', 'shipping.sendcloud.private_key' => 'test-private']);
         Queue::fake();
         $this->seed(PlanSeeder::class);
         Http::preventStrayRequests();
@@ -108,7 +108,7 @@ class SendcloudShippingIntegrationTest extends TestCase
         $this->assertDatabaseCount('shipping_quotes', 0);
     }
 
-    public function test_product_quotes_use_default_address_cache_and_owner_selection_without_enabling_checkout(): void
+    public function test_product_quotes_use_default_address_cache_and_keep_shipping_out_of_checkout(): void
     {
         $seller = $this->seller();
         $p = $this->product($seller);
@@ -124,7 +124,9 @@ class SendcloudShippingIntegrationTest extends TestCase
         $this->assertNull($selected->rate['tax_treatment']);
         app(MarketplaceCart::class)->save($buyer, $p, '3', 'shipping', true, $id);
         $this->assertSame($id, app(MarketplaceCart::class)->cart($buyer)->items()->sole()->shipping_quote_id);
-        $this->invalid(fn () => app(MarketplaceQuote::class)->build($buyer, [], $address));
+        $quote = app(MarketplaceQuote::class)->build($buyer, [], $address);
+        $this->assertSame(0, $quote['shipping_cents']);
+        $this->assertSame(1750, $quote['groups'][0]['funds_flow_snapshot']['seller_shipping_cost_cents']);
         $this->assertDatabaseCount('orders', 0);
         $this->assertDatabaseCount('stock_reservations', 0);
         $otherBuyer = $this->buyer();
@@ -187,7 +189,8 @@ class SendcloudShippingIntegrationTest extends TestCase
         $this->assertSame(2125, $version->delivery_b['shipping_cost_cents']);
         $this->assertSame('postnl:standard/signature', $version->delivery_a['shipping_quote']['rate']['shipping_option_code']);
         $this->assertSame(2000, $version->difference_cents);
-        $this->invalid(fn () => app(ExchangeWorkflow::class)->accept($a->user, $exchange, $version->id, $version->summary_hash));
+        app(ExchangeWorkflow::class)->accept($a->user, $exchange, $version->id, $version->summary_hash);
+        $this->assertSame(1, $version->acceptances()->count());
         Http::assertSentCount(2);
         $this->assertDatabaseCount('stock_reservations', 0);
     }

@@ -72,9 +72,6 @@ class MarketplaceFoundationsTest extends TestCase
         $this->actingAs($r->user)->get(route('customer.dashboard'))->assertOk();
         $this->assertSame(UserRole::Retailer, $r->user->fresh()->role);
         $this->assertSame($r->id, $r->user->retailer->id);
-        $this->assertFalse($r->user->can('proposeExchange', User::class));
-        $r->activeSubscription->update(['plan_id' => Plan::where('code', 'pro')->sole()->id]);
-        $r->user->unsetRelation('retailer');
         $this->assertTrue($r->user->can('proposeExchange', User::class));
         $r->update(['status' => 'suspended']);
         $r->user->unsetRelation('retailer');

@@ -117,7 +117,7 @@ class VendorOrderPresentationTest extends TestCase
             $this->assertFalse($details->hasAttribute('open'));
         }
         $commission = $xpath->query('//*[@data-vendor-commission]')->item(0)->textContent;
-        $this->assertStringContainsString('0,5%', $commission);
+        $this->assertStringContainsString('5%', $commission);
         $this->assertStringNotContainsString('Aliquota FREE', $commission);
         $this->assertStringContainsString('non modifica il totale pagato dal cliente', $commission);
         $this->assertStringContainsString('IVA spedizione', $xpath->query('//*[@data-product-tax]')->item(0)->textContent);
@@ -127,12 +127,12 @@ class VendorOrderPresentationTest extends TestCase
     {
         [$seller, $buyer, $vendor] = $this->fixture();
         $xpath = $this->page($seller, $vendor);
-        $this->assertSame('899,00 €', trim($xpath->query('//*[@data-customer-total]')->item(0)->textContent));
+        $this->assertSame('599,00 €', trim($xpath->query('//*[@data-customer-total]')->item(0)->textContent));
         $fiscal = $xpath->query('//*[@data-vendor-tax]')->item(0)->textContent;
-        $this->assertStringContainsString('736,88 €', $fiscal);
-        $this->assertStringContainsString('162,12 €', $fiscal);
+        $this->assertStringContainsString('490,98 €', $fiscal);
+        $this->assertStringContainsString('108,02 €', $fiscal);
         $commission = $xpath->query('//*[@data-vendor-commission]')->item(0)->textContent;
-        foreach (['490,98 €', '0,5%', '2,45 €'] as $value) {
+        foreach (['490,98 €', '5%', '24,55 €'] as $value) {
             $this->assertStringContainsString($value, $commission);
         }
         $this->assertStringContainsString($buyer->name, $xpath->query('//*[@aria-labelledby="vendor-customer-title"]')->item(0)->textContent);
@@ -190,7 +190,7 @@ class VendorOrderPresentationTest extends TestCase
         $xpath = $this->page($seller, $vendor);
         $this->assertSame('refunded', $vendor->fresh()->status->value);
         $this->assertSame(0, $xpath->query('//main//form')->length);
-        $this->assertStringContainsString('Rimborso simulato: 899,00 €', $xpath->query('//main')->item(0)->textContent);
+        $this->assertStringContainsString('Rimborso simulato: 599,00 €', $xpath->query('//main')->item(0)->textContent);
         [$seller, , $vendor] = $this->fixture(paid: false, provisional: true);
         $xpath = $this->page($seller, $vendor);
         $this->assertStringContainsString('IVA da definire', $xpath->query('//main')->item(0)->textContent);

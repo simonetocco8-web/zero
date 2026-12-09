@@ -51,8 +51,14 @@ Con MySQL già disponibile, creare il database e un utente autorizzato alle migr
 
 ```sh
 docker compose up -d --wait mysql
-php artisan migrate
+# Solo su un database nuovo: prepara il catalogo prima della transizione.
+php artisan migrate --path=database/migrations/0001_01_01_000000_create_users_table.php \
+  --path=database/migrations/0001_01_01_000001_create_cache_table.php \
+  --path=database/migrations/0001_01_01_000002_create_jobs_table.php \
+  --path=database/migrations/2026_10_06_000001_add_role_to_users_table.php \
+  --path=database/migrations/2026_10_06_000002_create_retailers_plans_and_subscriptions.php
 php artisan db:seed --class=PlanSeeder
+php artisan migrate
 ```
 
 Il container è di sviluppo, raggiungibile su loopback, con binlog disabilitato; non usarlo come ricetta di produzione. `MYSQL_*` inizializza soltanto volumi vuoti. Il volume `zero-mysql-data` non è un backup e non è garantito nello snapshot cloud. Non usare `down -v` per riavviare.

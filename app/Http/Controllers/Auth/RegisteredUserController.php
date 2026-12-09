@@ -6,7 +6,6 @@ use App\Actions\Auth\RegisterUser;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\CompanyLookupRequest;
 use App\Http\Requests\Auth\RegisterRequest;
-use App\Models\Plan;
 use App\Models\Retailer;
 use App\Services\Company\CompanyRegistrationLookup;
 use Illuminate\Http\RedirectResponse;
@@ -41,7 +40,7 @@ class RegisteredUserController extends Controller
             return to_route('register')->withErrors(['registration_step' => 'Inserisci nuovamente la Partita IVA per iniziare la registrazione.']);
         }
 
-        return view('auth.register-details', ['context' => $context, 'company' => new Retailer($context['prefill'] + ['vat_number' => $context['vat_number']]), 'plans' => Plan::whereIn('code', ['free', 'pro'])->where('is_active', true)->get()]);
+        return view('auth.register-details', ['context' => $context, 'company' => new Retailer($context['prefill'] + ['vat_number' => $context['vat_number']])]);
     }
 
     public function manual(Request $request): RedirectResponse

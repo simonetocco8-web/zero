@@ -240,25 +240,26 @@ class CompanyRegistrationWizardTest extends TestCase
         $this->assertDatabaseCount('subscriptions', 0);
     }
 
-    public function test_final_validation_still_checks_email_plan_password_and_required_company_data(): void
+    public function test_final_validation_still_checks_email_password_and_required_company_data(): void
     {
         Http::fake(['*' => Http::response($this->company())]);
         $this->lookup();
         User::factory()->create(['email' => 'new@example.test']);
         Plan::where('code', 'free')->update(['is_active' => false]);
-        $this->post(route('register.store'), $this->data(['password_confirmation' => 'different', 'company_name' => '', 'city' => '']))->assertSessionHasErrors(['email', 'plan_code', 'password', 'company_name', 'city']);
-        $this->post(route('register.store'), $this->data(['plan_code' => 'missing']))->assertSessionHasErrors('plan_code');
+        $this->post(route('register.store'), $this->data(['password_confirmation' => 'different', 'company_name' => '', 'city' => '']))->assertSessionHasErrors(['email', 'password', 'company_name', 'city']);
+        $this->post(route('register.store'), $this->data(['email' => 'other@example.test']))->assertSessionHasErrors('registration_step');
         $this->assertDatabaseCount('retailers', 0);
     }
 
-    public function test_inactive_company_is_informative_and_pro_subscription_stays_pending(): void
+    public function test_inactive_company_is_informative_and_registration_is_free(): void
     {
         Http::fake(['*' => Http::response($this->company(['activityStatus' => 'CESSATA']))]);
         $this->lookup();
         $this->get(route('register.details'))->assertOk()->assertSee('CESSATA')->assertSee('stato aziendale non attivo');
         $this->post(route('register.store'), $this->data(['plan_code' => 'pro']))->assertSessionHasNoErrors();
         $this->assertSame('pending', Retailer::sole()->status->value);
-        $this->assertSame('pending', Subscription::sole()->status->value);
+        $this->assertSame('free', Subscription::sole()->plan->code);
+        $this->assertSame(0, Subscription::sole()->price_cents);
     }
 
     public function test_existing_atomic_transaction_rolls_back_all_three_models_on_failure(): void

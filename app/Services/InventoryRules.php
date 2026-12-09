@@ -73,14 +73,7 @@ class InventoryRules
             $this->fail('shipping_cost', 'Il costo deve essere non negativo.');
         }
         $this->validateVat($data);
-        $subscription = $preview?->subscription ?? $retailer->activeSubscription()->with('plan')->lockForUpdate()->first();
-        if (! $subscription || ($subscription->ends_at && $subscription->ends_at <= now()) || ($subscription->starts_at && $subscription->starts_at > now())) {
-            $this->fail('plan', 'È necessario un piano attivo per gestire le giacenze.');
-        }
-        $plan = $preview?->plan ?? Plan::sharedLock()->findOrFail($subscription->plan_id);
-        if ($data['exchange_available'] && ! $plan->exchange_available) {
-            $this->fail('exchange_available', 'Lo scambio richiede un piano PRO attivo.');
-        }
+        $plan = $preview?->plan ?? new Plan(config('plans.free'));
         // The batch projection is built after taking the same retailer lock used by all inventory writers.
         $capacity ??= new InventoryCapacity($plan, $retailer->inventoryItems()->withTrashed()->lockForUpdate()->get());
         $capacity->validate($data, $target);

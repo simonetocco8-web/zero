@@ -60,7 +60,7 @@ class ShippingQuoteController extends Controller
             throw new ShippingFailure('SHIPPING_NO_RATES');
         }
 
-        return response()->json(['quotes' => array_map(fn ($q) => ['id' => $q->id, 'rate' => $q->rate, 'expires_at' => $q->expires_at->toIso8601String()], $quotes), 'informational' => ! config('shipping.checkout_verified')])->header('Cache-Control', 'private, no-store');
+        return response()->json(['quotes' => array_map(fn ($q) => ['id' => $q->id, 'rate' => $q->rate, 'expires_at' => $q->expires_at->toIso8601String()], $quotes), 'informational' => true])->header('Cache-Control', 'private, no-store');
     }
 
     public function select(Request $request, ShippingQuoteService $service, MarketplaceCart $carts)

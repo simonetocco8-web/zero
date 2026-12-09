@@ -149,7 +149,7 @@ class PublicMarketplaceTest extends TestCase
     {
         $i = $this->product(['shipping_available' => true, 'shipping_cost_cents' => 1234, 'delivery_notes' => 'Consegna dal lunedì', 'vat_treatment' => 'excluded', 'unit' => 'm2', 'quantity' => '1.250']);
         $i->retailer->update(['iban' => 'private-iban', 'contact_email' => 'private-retailer@example.com']);
-        $this->get(route('marketplace.show', $i))->assertOk()->assertSee($i->name)->assertSee('Descrizione approvata')->assertSee('IVA esclusa')->assertSee('12,34')->assertSee('1,25 m2')->assertSee('Consegna dal lunedì')->assertSee('SKU-PUBBLICO')->assertSee('8021234567890')->assertSee('Acquista')->assertSee('Richiedi informazioni')->assertDontSee('private-iban')->assertDontSee('private-retailer@example.com')->assertSee('rel="canonical"', false)->assertSee('property="og:title"', false)->assertSee('name="description"', false);
+        $this->get(route('marketplace.show', $i))->assertOk()->assertSee($i->name)->assertSee('Descrizione approvata')->assertSee('IVA esclusa')->assertSee('Spedizione a carico del venditore')->assertSee('1,25 m2')->assertSee('Consegna dal lunedì')->assertSee('SKU-PUBBLICO')->assertSee('8021234567890')->assertSee('Acquista')->assertSee('Richiedi informazioni')->assertDontSee('private-iban')->assertDontSee('private-retailer@example.com')->assertSee('rel="canonical"', false)->assertSee('property="og:title"', false)->assertSee('name="description"', false);
         $url = route('marketplace.show', $i);
         $i->update(['name' => 'Nome modificato']);
         $this->assertSame($url, route('marketplace.show', $i));
@@ -204,10 +204,10 @@ class PublicMarketplaceTest extends TestCase
             $this->get(route('marketplace.exchange', $i))->assertForbidden();
         }
         $buyer->activeSubscription->update(['plan_id' => Plan::where('code', 'free')->sole()->id]);
-        $this->actingAs($buyer->user->fresh())->get(route('marketplace.exchange', $i))->assertForbidden();
+        $this->actingAs($buyer->user->fresh())->get(route('marketplace.exchange', $i))->assertOk();
         $buyer->activeSubscription->update(['plan_id' => Plan::where('code', 'pro')->sole()->id]);
-        $seller->activeSubscription->update(['ends_at' => now()->subHour()]);
-        $this->actingAs($buyer->user->fresh())->get(route('marketplace.show', $i))->assertDontSee('Proponi uno scambio');
+        $seller->update(['status' => 'suspended']);
+        $this->actingAs($buyer->user->fresh())->get(route('marketplace.show', $i))->assertNotFound();
         $this->get(route('marketplace.exchange', $i))->assertForbidden();
     }
 

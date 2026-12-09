@@ -98,18 +98,17 @@ class ExchangeDomainTest extends TestCase
         $this->assertNotSame('Nome cambiato', $v->lines->first()->product_snapshot['name']);
     }
 
-    public function test_free_customer_unapproved_expired_or_counterparty_free_cannot_propose(): void
+    public function test_free_and_legacy_retailers_can_propose_but_customers_cannot(): void
     {
         $free = $this->retailer('free');
-        $pro = $this->retailer();
+        $legacy = $this->retailer();
+        $legacy->activeSubscription->update(['ends_at' => now()->subSecond()]);
         $a = $this->product($free);
-        $b = $this->product($pro);
-        $this->actingAs($free->user)->post(route('retailer.exchanges.store'), $this->input($a, $b) + ['requested_item_id' => $b->id])->assertForbidden();
+        $b = $this->product($legacy);
+
+        $this->actingAs($free->user)->post(route('retailer.exchanges.store'), $this->input($a, $b) + ['requested_item_id' => $b->id])->assertRedirect()->assertSessionHasNoErrors();
         $this->actingAs(User::factory()->create(['role' => 'customer']))->get(route('retailer.exchanges.index'))->assertForbidden();
-        $this->expectInvalid(fn () => app(ExchangeWorkflow::class)->create($pro->user, $a, $this->input($b, $a)));
-        $pro->activeSubscription->update(['ends_at' => now()->subSecond()]);
-        $this->actingAs($pro->user->fresh())->get(route('retailer.exchanges.create', $a))->assertForbidden();
-        $this->assertDatabaseCount('exchanges', 0);
+        $this->assertDatabaseCount('exchanges', 1);
     }
 
     public function test_non_exchangeable_pending_own_or_unavailable_product_is_rejected(): void
@@ -217,9 +216,11 @@ class ExchangeDomainTest extends TestCase
         $v = $e->currentVersion;
         $this->assertSame(500, $v->difference_cents);
         $this->assertSame(725, $v->delivery_a['shipping_cost_cents']);
-        $this->assertTrue($v->payment_provisional);
-        $this->assertSame(50, $v->commission_snapshot['basis_points']);
-        $this->assertSame(3, $v->commission_snapshot['amount_cents']);
+        $this->assertFalse($v->payment_provisional);
+        $this->assertSame($a->id, $v->delivery_a['payer_retailer_id']);
+        $this->assertSame(500, $v->commission_snapshot['basis_points']);
+        $this->assertSame(25, $v->commission_snapshot['amount_cents']);
+        $this->actingAs($a->user)->get(route('retailer.exchanges.show', $e))->assertOk()->assertSee('Commissione sul solo conguaglio')->assertSee('0,25');
     }
 
     public function test_b_pays_a_with_zero_transport_and_fake_receipts_reject_tampering(): void
@@ -245,16 +246,13 @@ class ExchangeDomainTest extends TestCase
         $this->assertSame(1000, $pa->fresh()->quantity_milliunits);
     }
 
-    public function test_suspended_counterparty_and_future_pro_subscription_are_rejected(): void
+    public function test_suspended_counterparty_is_rejected(): void
     {
         $a = $this->retailer();
         $b = $this->retailer();
         $pa = $this->product($a);
         $pb = $this->product($b);
         $b->update(['status' => 'suspended']);
-        $this->expectInvalid(fn () => app(ExchangeWorkflow::class)->create($a->user, $pb, $this->input($pa, $pb)));
-        $b->update(['status' => 'approved']);
-        $b->activeSubscription->update(['starts_at' => now()->addDay()]);
         $this->expectInvalid(fn () => app(ExchangeWorkflow::class)->create($a->user, $pb, $this->input($pa, $pb)));
         $this->assertDatabaseCount('exchanges', 0);
     }
@@ -394,7 +392,7 @@ class ExchangeDomainTest extends TestCase
         $input['lines']['a'][] = $input['lines']['a'][0];
         $this->expectInvalid(fn () => app(ExchangeWorkflow::class)->counter($a->user, $e, $input), 'lines');
         $input = $this->input($pa, $pb) + ['base_version_id' => $v->id, 'base_summary_hash' => $v->summary_hash];
-        $input['delivery']['a']['cost'] = '1';
+        $input['delivery']['a'] = ['mode' => 'shipping', 'cost' => '1'];
         $this->expectInvalid(fn () => app(ExchangeWorkflow::class)->counter($a->user, $e, $input), 'delivery');
         $this->assertDatabaseCount('exchange_versions', 1);
     }
@@ -433,7 +431,7 @@ class ExchangeDomainTest extends TestCase
         }
     }
 
-    public function test_server_revalidates_stock_and_plan_at_second_acceptance_and_rolls_back_acceptance(): void
+    public function test_server_revalidates_stock_and_company_status_at_second_acceptance_and_rolls_back_acceptance(): void
     {
         [$a,$b,$pa,$pb,$e] = $this->fixture();
         $this->accept($a, $e);
@@ -442,7 +440,7 @@ class ExchangeDomainTest extends TestCase
         $this->assertDatabaseCount('exchange_acceptances', 1);
         $this->assertDatabaseCount('stock_reservations', 0);
         $pb->update(['quantity' => '2']);
-        $b->activeSubscription->update(['ends_at' => now()->subSecond()]);
+        $a->update(['status' => 'suspended']);
         $this->expectInvalid(fn () => $this->accept($b, $e)); // The remaining party must still be eligible at the second acceptance.
     }
 
@@ -483,15 +481,15 @@ class ExchangeDomainTest extends TestCase
         }
     }
 
-    public function test_pro_plan_without_active_subscription_is_not_eligible(): void
+    public function test_former_pro_company_without_active_subscription_is_eligible(): void
     {
         $a = $this->retailer();
         $b = $this->retailer();
         $b->activeSubscription->update(['status' => 'pending', 'starts_at' => null]);
         $pa = $this->product($a);
         $pb = $this->product($b);
-        $this->expectInvalid(fn () => app(ExchangeWorkflow::class)->create($a->user->fresh(), $pb, $this->input($pa, $pb)));
-        $this->assertDatabaseCount('exchanges', 0);
+        app(ExchangeWorkflow::class)->create($a->user->fresh(), $pb, $this->input($pa, $pb));
+        $this->assertDatabaseCount('exchanges', 1);
     }
 
     public function test_http_create_list_tabs_counter_accept_and_simulate_use_exact_version(): void

@@ -1,5 +1,6 @@
 @props(['vendor'])
 @php
+    $transportCost = data_get($vendor, 'funds_flow_snapshot.seller_shipping_cost_cents', $vendor->shipping_cents);
     $flow = $vendor->funds_flow_snapshot ?? [];
     $money = fn($amount) => $amount === null ? 'Da definire' : \App\Support\DisplayMoney::euros($amount);
 @endphp
@@ -7,7 +8,7 @@
     <h2 id="vendor-financial-title">Riepilogo vendita</h2>
     <dl class="mt-5 space-y-3 text-sm">
         <div class="flex flex-wrap justify-between gap-2"><dt>Prodotti (prezzi indicati)</dt><dd class="font-semibold">{{ \App\Support\DisplayMoney::euros($vendor->subtotal_cents) }}</dd></div>
-        <div class="flex flex-wrap justify-between gap-2"><dt>{{ $vendor->delivery_mode === 'shipping' ? 'Spedizione con imposte' : 'Trasporto' }}</dt><dd class="font-semibold">{{ \App\Support\DisplayMoney::euros($vendor->shipping_cents) }}</dd></div>
+        <div class="flex flex-wrap justify-between gap-2"><dt>{{ data_get($vendor, 'funds_flow_snapshot.shipping_payer') === 'seller' && $vendor->delivery_mode === 'shipping' ? 'Spedizione a tuo carico' : 'Trasporto' }}</dt><dd class="font-semibold">{{ $money($transportCost) }}</dd></div>
         <div class="border-t border-line pt-4"><dt class="font-semibold">{{ $vendor->totals_provisional ? 'Totale cliente provvisorio' : 'Totale cliente' }}</dt><dd class="mt-2 break-words text-3xl font-bold text-brand-700" data-customer-total>{{ \App\Support\DisplayMoney::euros($vendor->total_cents) }}</dd></div>
     </dl>
     @if($vendor->totals_provisional)<x-alert class="mt-4" title="IVA da definire">I totali fiscali dello snapshot non sono ancora definitivi.</x-alert>@endif

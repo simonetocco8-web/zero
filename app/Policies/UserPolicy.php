@@ -20,12 +20,7 @@ class UserPolicy
 
     public function proposeExchange(User $user): bool
     {
-        $retailer = $user->retailer;
-        $subscription = $retailer?->activeSubscription;
-
-        return $user->role === UserRole::Retailer && $retailer?->status->value === 'approved'
-            && $subscription && $subscription->plan->code === 'pro' && $subscription->plan->exchange_available
-            && $subscription->starts_at <= now() && (! $subscription->ends_at || $subscription->ends_at > now());
+        return $user->role === UserRole::Retailer && $user->retailer?->status->value === 'approved';
     }
 
     public function accessAdministration(User $user): bool

@@ -66,6 +66,13 @@ try {
     if (array_diff($pending, $manifest['approved_additive'])) {
         throw new RuntimeException('Unreviewed or non-additive pending migrations.');
     }
+    if (in_array('2026_12_08_000001_retire_paid_plans', $pending, true)) {
+        $stage = 'free_plan_precondition';
+        $codes = DB::table('plans')->where('code', 'free')->pluck('code')->all();
+        if ($codes !== ['free']) {
+            throw new RuntimeException('Exactly one plan with code free is required.');
+        }
+    }
     // If a previous managed update exists, applied migration files must remain unchanged.
     foreach (glob($root.'/storage/app/release-updates/*.json') as $previous) {
         $history = json_decode(file_get_contents($previous), true, 512, JSON_THROW_ON_ERROR);
@@ -131,5 +138,5 @@ try {
         ob_end_clean();
     }
 }
-fwrite(STDOUT, $exit === 0 ? "Update completed; verify before artisan up.\n" : "Update refused or failed at $stage; keep maintenance and inspect private journal.\n");
+fwrite(STDOUT, $exit === 0 ? "Update completed; verify before artisan up.\n" : ($stage === 'free_plan_precondition' ? "Update refused: exactly one plan with code free is required.\n" : "Update refused or failed at $stage; keep maintenance and inspect private journal.\n"));
 exit($exit);

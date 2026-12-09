@@ -14,7 +14,7 @@ class AdminRetailerController extends Controller
 {
     public function index(AdminFilterRequest $request, AdminFilters $filters)
     {
-        return view('admin.retailers', ['retailers' => $filters->apply(Retailer::query(), $request->validated(), true)->with('user', 'latestSubscription.plan', 'latestBillingSubscription')->latest()->paginate(15)->withQueryString()]);
+        return view('admin.retailers', ['retailers' => $filters->apply(Retailer::query(), $request->validated(), true)->with('user', 'latestBillingSubscription')->latest()->paginate(15)->withQueryString()]);
     }
 
     public function resetPassword(Request $request, Retailer $retailer, ResetRetailerPassword $action)

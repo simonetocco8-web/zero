@@ -46,7 +46,7 @@ Alpine.data('reviewsSlider', () => ({
 }));
 
 Alpine.data('shippingCalculator', ({ endpoint, csrf }) => ({
-    ...quoteState(), rates: [], informational: false,
+    ...quoteState(), rates: [],
     selected: '', alternate: false,
     invalidate() {
         quoteState().invalidate.call(this);
@@ -82,7 +82,7 @@ Alpine.data('shippingCalculator', ({ endpoint, csrf }) => ({
             const result = await requestQuotes(endpoint, csrf, form, controller, validQuotes);
             if (version !== this.version) return;
             this.rates = result.quotes;
-            this.informational = result.informational;
+            if (this.rates.length === 1) this.selected = this.rates[0].id;
             if (!this.rates.length) this.showError(failure('SHIPPING_NO_RATES', false));
         } catch (error) {
             if (version === this.version) this.showError(error?.code ? error : failure('SHIPPING_UNEXPECTED'));

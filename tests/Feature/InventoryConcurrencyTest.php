@@ -28,11 +28,11 @@ class InventoryConcurrencyTest extends TestCase
 
     public static function limits(): array
     {
-        return ['article count' => [4, 100, 5], 'inventory value' => [1, 999900, 2]];
+        return ['article count' => [4, 100, 6], 'inventory value' => [1, 999900, 3]];
     }
 
     #[DataProvider('limits')]
-    public function test_mysql_concurrent_creations_cannot_exceed_limits(int $count, int $price, int $expected): void
+    public function test_mysql_concurrent_creations_can_exceed_former_limits(int $count, int $price, int $expected): void
     {
         if (DB::getDriverName() !== 'mysql') {
             $this->markTestSkipped('Row lock concurrency requires MySQL.');
@@ -67,10 +67,10 @@ CODE);
             foreach ($processes as $process) {
                 $process->wait();
                 $codes[] = $process->getExitCode();
-                $this->assertContains($process->getExitCode(), [0, 3], $process->getErrorOutput());
+                $this->assertSame(0, $process->getExitCode(), $process->getErrorOutput());
             }
             sort($codes);
-            $this->assertSame([0, 3], $codes);
+            $this->assertSame([0, 0], $codes);
             $this->assertSame($expected, $retailer->inventoryItems()->count());
         } finally {
             foreach ($processes as $process) {

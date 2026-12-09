@@ -16,7 +16,7 @@ class SubscriptionPolicy
 
     public function checkout(User $user): bool
     {
-        return $this->viewAny($user) && in_array($user->retailer->status->value, ['pending', 'approved'], true);
+        return false;
     }
 
     public function view(User $user, Subscription $subscription): bool

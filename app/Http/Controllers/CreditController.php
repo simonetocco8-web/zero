@@ -19,7 +19,6 @@ class CreditController extends Controller
         return response()->view('retailer.credit', [
             'marketplaceBalances' => app(MarketplaceLedger::class)->balances($retailer, false),
             'retailer' => $retailer, 'available' => $wallet->availableCents($retailer), 'earned' => $wallet->netEarnedCents($retailer), 'reserved' => $wallet->reservedCents($retailer),
-            'plan' => $retailer->activeSubscription?->plan,
             'sales' => $retailer->saleItems()->with('sale')->where('currency', 'EUR')->latest('id')->paginate(10, ['*'], 'sales_page'),
             'movements' => $retailer->walletTransactions()->where('simulated', false)->where('currency', 'EUR')->latest('id')->paginate(15, ['*'], 'movements_page'),
             'payouts' => $retailer->payoutRequests()->where('currency', 'EUR')->latest('id')->paginate(10, ['*'], 'payouts_page'),

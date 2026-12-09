@@ -140,13 +140,13 @@ class SecurityUxAuditTest extends TestCase
             ->assertOk()->assertSee('Primo')->assertSee('Ultimo')->assertDontSee('Escluso');
     }
 
-    public function test_admin_lists_use_the_latest_subscription_after_plan_history_changes(): void
+    public function test_admin_lists_show_free_access_for_legacy_accounts(): void
     {
         $retailer = $this->retailer();
         $retailer->subscriptions()->update(['status' => 'cancelled']);
         Subscription::factory()->create(['retailer_id' => $retailer->id, 'plan_id' => Plan::where('code', 'free')->sole()->id]);
         $this->actingAs(User::factory()->create(['role' => 'admin']))->get(route('admin.retailers'))
-            ->assertOk()->assertSee('FREE')->assertSee('Non richiesto (gratuito)')->assertDontSee('Pagamento non ricevuto');
+            ->assertOk()->assertSee('Gratuito')->assertDontSee('Piano richiesto')->assertDontSee('Pagamento non ricevuto');
     }
 
     public function test_production_database_errors_do_not_log_sql_or_sensitive_bindings(): void

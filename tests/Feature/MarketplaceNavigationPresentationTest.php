@@ -83,14 +83,14 @@ class MarketplaceNavigationPresentationTest extends TestCase
         $this->assertDatabaseCount('carts', 0);
     }
 
-    public function test_delivery_option_shows_gross_price_free_shipping_and_undetermined_cost(): void
+    public function test_delivery_option_shows_seller_pays_for_all_shipping_costs(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'customer']));
-        foreach ([['shipping_cost_cents' => 1000], ['shipping_cost_cents' => 0], ['shipping_cost_cents' => null], ['shipping_cost_cents' => 1000, 'shipping_vat_rate_basis_points' => null]] as $i => $data) {
+        foreach ([['shipping_cost_cents' => 1000], ['shipping_cost_cents' => 0], ['shipping_cost_cents' => null], ['shipping_cost_cents' => 1000, 'shipping_vat_rate_basis_points' => null]] as $data) {
             $product = $this->product($data);
             $xpath = $this->xpath($this->get(route('marketplace.purchase', $product))->assertOk()->getContent());
             $option = $xpath->query('//select[@name="delivery_mode"]/option[@value="shipping"]')->item(0);
-            $this->assertStringContainsString(['12,20', 'Gratuita', 'Costo da definire', 'IVA da definire'][$i], $option->textContent);
+            $this->assertStringContainsString('Spedizione a carico del venditore', $option->textContent);
         }
     }
 

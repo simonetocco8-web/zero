@@ -40,6 +40,8 @@ class DeployPackageTest extends TestCase
             $listing = new Process(['unzip', '-Z1', $temporary.'/initial/zeromagazzino-deploy.zip']);
             $listing->mustRun();
             $this->assertStringContainsString('public/install-zero.php', $listing->getOutput());
+            $this->assertNotContains('app/Http/Controllers/BillingController.php', $entries);
+            $this->assertNotContains('resources/views/retailer/billing.blade.php', $entries);
             $this->assertFileExists($source.'/.env');
             $this->assertFileExists($source.'/bootstrap/cache/config.php');
         } finally {

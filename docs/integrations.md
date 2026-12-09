@@ -1,5 +1,7 @@
 # Integrazioni — billing, marketplace e store opzionale
 
+Per le regole correnti su accesso gratuito, commissione del 5% e spedizioni a carico del mittente, vedere [Condizioni commerciali dal passaggio a Free](marketplace-payments.md#condizioni-commerciali-dal-passaggio-a-free). I riferimenti ai piani a pagamento in questo documento descrivono il sistema precedente.
+
 ## Aggiornamento approvato — 18 ottobre 2026
 
 Marketplace riservato agli utenti autenticati (rivendite approved), homepage ospiti con accesso/registrazione; eliminazione recuperabile articoli owner/admin, gestione foto con moderazione e quantità senza zeri decimali superflui. Questo aggiornamento supera le descrizioni storiche del catalogo pubblico. Contratti e migration in [inventory-access.md](inventory-access.md).

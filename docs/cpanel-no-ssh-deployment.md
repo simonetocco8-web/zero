@@ -1,5 +1,8 @@
 # cPanel senza SSH: aggiornamento del marketplace consolidato e prima installazione
 
+Per il passaggio al modello gratuito seguire anche la [procedura release 002](release-preparation-002.md), che copre verifiche, backup e ripristino mirato del catalogo piani.
+
+
 ## Aggiornamento del database ESISTENTE — procedura corrente
 
 Questa procedura usa `main` consolidato a partire da

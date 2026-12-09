@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Models\InventoryItem;
-use App\Models\Plan;
 use App\Models\Retailer;
 use App\Models\User;
 use App\Services\Shipping\ShippingQuoteService;
@@ -15,16 +14,12 @@ use Illuminate\Validation\ValidationException;
 
 class ExchangeRules
 {
-    public function eligible(Retailer $retailer): Plan
+    public function eligible(Retailer $retailer): void
     {
         $user = User::findOrFail($retailer->user_id);
-        $sub = $retailer->activeSubscription()->lockForUpdate()->first();
-        $plan = $sub ? Plan::sharedLock()->find($sub->plan_id) : null;
-        if ($user->role->value !== 'retailer' || $retailer->status->value !== 'approved' || ! $sub || ! $sub->starts_at || $sub->starts_at > now() || ($sub->ends_at && $sub->ends_at <= now()) || $plan?->code !== 'pro' || ! $plan->exchange_available) {
-            $this->fail('exchange', 'Entrambi i rivenditori devono essere approvati e avere un piano PRO attivo abilitato allo scambio.');
+        if ($user->role->value !== 'retailer' || $retailer->status->value !== 'approved') {
+            $this->fail('exchange', 'Entrambi i rivenditori devono essere approvati.');
         }
-
-        return $plan;
     }
 
     public function money(mixed $value): int
@@ -43,7 +38,7 @@ class ExchangeRules
         }
     }
 
-    public function proposal(array $input, Retailer $a, Retailer $b, $products, array $plans, $expiry, ?User $actor = null): array
+    public function proposal(array $input, Retailer $a, Retailer $b, $products, $expiry, ?User $actor = null): array
     {
         app(MarketplaceEconomicRules::class)->exchange();
         $rows = [];
@@ -90,7 +85,7 @@ class ExchangeRules
         foreach (['a' => $a, 'b' => $b] as $side => $owner) {
             $d = $input['delivery'][$side] ?? [];
             $mode = $d['mode'] ?? null;
-            $cost = $this->money($d['cost'] ?? '0');
+            $cost = $mode === 'shipping' && ! config('shipping.enabled') ? $this->money($d['cost'] ?? '0') : 0;
             $selectedShipping = null;
             $destination = trim((string) ($d['destination'] ?? ''));
             if (config('shipping.enabled') && $mode === 'shipping') {
@@ -107,22 +102,10 @@ class ExchangeRules
             if (strlen($destination) > 1000 || ($mode === 'shipping' && $destination === '')) {
                 $this->fail('delivery', 'Indica la destinazione concordata della spedizione.');
             }
-            if ($mode === 'pickup' && $cost !== 0) {
-                $this->fail('delivery', 'Il ritiro deve avere costo di trasporto zero.');
-            }
-            $payer = $d['payer_side'] ?? ($side === 'a' ? 'b' : 'a');
-            $settlement = $d['settlement'] ?? 'external';
-            if (! in_array($payer, ['a', 'b'], true) || ! in_array($settlement, ['external', 'sender'], true)) {
-                $this->fail('delivery', 'Condizioni di trasporto non valide.');
-            }
-            $delivery[$side] = ['shipping_quote' => $selectedShipping ? ['id' => $selectedShipping->id, 'owner_user_id' => $actor->id, 'context' => $selectedShipping->context, 'rate' => $selectedShipping->rate, 'fingerprint' => $selectedShipping->fingerprint, 'shipment' => $selectedShipping->request_snapshot, 'expires_at' => $selectedShipping->expires_at->toIso8601String()] : null, 'payer_side' => $payer, 'payer_retailer_id' => $payer === 'a' ? $a->id : $b->id, 'recipient_side' => $side === 'a' ? 'b' : 'a', 'settlement' => $settlement, 'shipping_tax_snapshot' => ['taxable_cents' => null, 'rate_basis_points' => null, 'tax_cents' => null, 'gross_cents' => $cost === 0 ? 0 : null], 'mode' => $mode, 'shipping_cost_cents' => $cost, 'destination' => $mode === 'shipping' ? $destination : $owner->company_name.' · '.$owner->city.' · '.$owner->province];
-            $provisional = $provisional || $cost > 0;
+            $delivery[$side] = ['shipping_quote' => $selectedShipping ? ['id' => $selectedShipping->id, 'owner_user_id' => $actor->id, 'context' => $selectedShipping->context, 'rate' => $selectedShipping->rate, 'fingerprint' => $selectedShipping->fingerprint, 'shipment' => $selectedShipping->request_snapshot, 'expires_at' => $selectedShipping->expires_at->toIso8601String()] : null, 'payer_side' => $side, 'payer_retailer_id' => $owner->id, 'recipient_side' => $side === 'a' ? 'b' : 'a', 'settlement' => 'external', 'shipping_tax_snapshot' => ['taxable_cents' => null, 'rate_basis_points' => null, 'tax_cents' => null, 'gross_cents' => $cost === 0 ? 0 : null], 'mode' => $mode, 'shipping_cost_cents' => $cost, 'destination' => $mode === 'shipping' ? $destination : $owner->company_name.' · '.$owner->city.' · '.$owner->province];
         }
         $goodsA = $flowTax['a']['gross_cents'] ?? $values['a']->toInt();
         $goodsB = $flowTax['b']['gross_cents'] ?? $values['b']->toInt();
-        // PDF v1.0: transport reimbursements are represented separately from the goods difference.
-        $transportA = $delivery['a']['settlement'] === 'sender' && $delivery['a']['payer_side'] === 'b' ? $delivery['a']['shipping_cost_cents'] : 0;
-        $transportB = $delivery['b']['settlement'] === 'sender' && $delivery['b']['payer_side'] === 'a' ? $delivery['b']['shipping_cost_cents'] : 0;
         $va = $goodsA;
         $vb = $goodsB;
         $difference = abs($va - $vb);
@@ -131,7 +114,7 @@ class ExchangeRules
             $this->fail('notes', 'Le note possono contenere al massimo 2000 caratteri.');
         }
         usort($rows, fn ($x, $y) => $x['inventory_item_id'] <=> $y['inventory_item_id']);
-        $snapshot = ['currency' => 'EUR', 'value_a_cents' => $va, 'value_b_cents' => $vb, 'difference_cents' => $difference, 'payer_retailer_id' => $difference === 0 ? null : ($va < $vb ? $a->id : $b->id), 'payee_retailer_id' => $difference === 0 ? null : ($va < $vb ? $b->id : $a->id), 'delivery_a' => $delivery['a'], 'delivery_b' => $delivery['b'], 'tax_snapshot' => ['policy' => 'separate_disposals_v1', 'goods' => $tax, 'disposals' => ['a' => ['issuer_retailer_id' => $a->id, 'recipient_retailer_id' => $b->id, 'agreed_goods_cents' => $values['a']->toInt()] + $flowTax['a'], 'b' => ['issuer_retailer_id' => $b->id, 'recipient_retailer_id' => $a->id, 'agreed_goods_cents' => $values['b']->toInt()] + $flowTax['b']], 'amount_due_b_to_a_cents' => $provisional ? null : $va, 'amount_due_a_to_b_cents' => $provisional ? null : $vb, 'transport_reimbursement_a_cents' => $transportA, 'transport_reimbursement_b_cents' => $transportB, 'shipping_tax_cents' => null, 'description' => 'Due cessioni distinte; conguaglio sui debiti reciproci, trasporto esterno separato.'], 'commission_snapshot' => app(MarketplaceCommission::class)->difference($difference, $difference === 0 ? null : ($va < $vb ? $b->id : $a->id)) + ['provisional' => $provisional], 'payment_provisional' => $provisional, 'parties_snapshot' => ['payment_terms' => ['difference_payment_minutes' => config('marketplace.exchange_difference_payment_minutes')], 'a' => ['id' => $a->id, 'name' => $a->company_name, 'vat_number' => $a->vat_number, 'city' => $a->city], 'b' => ['id' => $b->id, 'name' => $b->company_name, 'vat_number' => $b->vat_number, 'city' => $b->city]], 'notes' => $notes, 'expires_at' => $expiry];
+        $snapshot = ['currency' => 'EUR', 'value_a_cents' => $va, 'value_b_cents' => $vb, 'difference_cents' => $difference, 'payer_retailer_id' => $difference === 0 ? null : ($va < $vb ? $a->id : $b->id), 'payee_retailer_id' => $difference === 0 ? null : ($va < $vb ? $b->id : $a->id), 'delivery_a' => $delivery['a'], 'delivery_b' => $delivery['b'], 'tax_snapshot' => ['policy' => 'separate_disposals_v1', 'goods' => $tax, 'disposals' => ['a' => ['issuer_retailer_id' => $a->id, 'recipient_retailer_id' => $b->id, 'agreed_goods_cents' => $values['a']->toInt()] + $flowTax['a'], 'b' => ['issuer_retailer_id' => $b->id, 'recipient_retailer_id' => $a->id, 'agreed_goods_cents' => $values['b']->toInt()] + $flowTax['b']], 'amount_due_b_to_a_cents' => $provisional ? null : $va, 'amount_due_a_to_b_cents' => $provisional ? null : $vb, 'transport_reimbursement_a_cents' => 0, 'transport_reimbursement_b_cents' => 0, 'shipping_tax_cents' => null, 'description' => 'Due cessioni distinte; conguaglio sui debiti reciproci, trasporto esterno separato.'], 'commission_snapshot' => app(MarketplaceCommission::class)->difference($difference, $difference === 0 ? null : ($va < $vb ? $b->id : $a->id)) + ['provisional' => $provisional], 'payment_provisional' => $provisional, 'parties_snapshot' => ['payment_terms' => ['difference_payment_minutes' => config('marketplace.exchange_difference_payment_minutes')], 'a' => ['id' => $a->id, 'name' => $a->company_name, 'vat_number' => $a->vat_number, 'city' => $a->city], 'b' => ['id' => $b->id, 'name' => $b->company_name, 'vat_number' => $b->vat_number, 'city' => $b->city]], 'notes' => $notes, 'expires_at' => $expiry];
 
         return [$snapshot, $rows];
     }

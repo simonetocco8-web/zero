@@ -39,8 +39,14 @@ php artisan key:generate --force
 npm ci
 npm run build
 # Document root deve già essere configurata sul public.
-php artisan migrate --force
+# Solo su un database nuovo: prepara il catalogo prima della transizione.
+php artisan migrate --force --path=database/migrations/0001_01_01_000000_create_users_table.php \
+  --path=database/migrations/0001_01_01_000001_create_cache_table.php \
+  --path=database/migrations/0001_01_01_000002_create_jobs_table.php \
+  --path=database/migrations/2026_10_06_000001_add_role_to_users_table.php \
+  --path=database/migrations/2026_10_06_000002_create_retailers_plans_and_subscriptions.php
 php artisan db:seed --class=PlanSeeder --force
+php artisan migrate --force
 ```
 
 Non eseguire `composer update`, `npm update`, `composer setup`, `migrate:fresh`, `migrate:refresh` o factory sul database reale. `PlanSeeder` è ripetibile e non modifica piani già personalizzati; controllare comunque righe FREE/PRO, prezzi, commissioni e limiti prima di accettare iscrizioni.

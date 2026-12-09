@@ -18,7 +18,7 @@ trait AdditiveDatabaseMigrations
         $pdo->exec("CREATE DATABASE `$db` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
         config(['database.connections.mysql.database' => $db]);
         DB::purge('mysql');
-        $this->artisan('migrate', ['--force' => true]);
+        $this->migrateWithFreePlan();
         $this->beforeApplicationDestroyed(function () {
             RefreshDatabaseState::$migrated = false;
         });

@@ -16,5 +16,6 @@
     "2026_10_24_000001_add_explicit_inventory_vat",
     "2026_10_25_000001_create_retailer_bank_verifications",
     "2026_11_06_000001_create_inventory_imports",
-    "2026_11_07_000001_add_shipping_quotation_foundations"
+    "2026_11_07_000001_add_shipping_quotation_foundations",
+    "2026_12_08_000001_retire_paid_plans"
 ]

@@ -1,10 +1,9 @@
 <?php
 
 return [
+    'checkout_verified' => false,
     'enabled' => env('SHIPPING_QUOTES_ENABLED', false),
     'provider' => env('SHIPPING_PROVIDER', 'sendcloud'),
-    // Informational quotations only; transport VAT and collection are not approved.
-    'checkout_verified' => false,
     'ttl_seconds' => (int) env('SHIPPING_QUOTE_TTL_SECONDS', 300),
     'cache_seconds' => (int) env('SHIPPING_QUOTE_CACHE_SECONDS', 60),
     'retention_days' => 7,

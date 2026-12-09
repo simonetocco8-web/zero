@@ -44,18 +44,18 @@ $home=match($area){'admin'=>'admin.dashboard','retailer'=>'retailer.dashboard',d
                 <a href="{{ route($home) }}" class="inline-flex min-h-11 items-center"><x-brand class="text-sm" /></a>
                 <div class="flex flex-wrap gap-2"><x-button variant="secondary" :href="route('notifications.index')">Notifiche</x-button><form method="POST" action="{{ route('logout') }}">@csrf<x-button variant="secondary" type="submit">Esci</x-button></form></div>
             </div>
-            <details class="pb-3 lg:hidden"><summary class="flex min-h-11 cursor-pointer items-center font-semibold">Menu {{ $area==='admin'?'amministrazione':($area==='retailer'?'rivenditore':'cliente') }}</summary><nav aria-label="Sezioni riservate" class="grid gap-2 py-3 sm:grid-cols-2">
+            <details class="pb-3 lg:hidden"><summary class="flex min-h-11 cursor-pointer items-center justify-between gap-3 font-semibold">Menu {{ $area==='admin'?'amministrazione':($area==='retailer'?'rivenditore':'cliente') }}<x-icon name="chevron-down" /></summary><nav aria-label="Sezioni riservate" class="grid gap-2 py-3 sm:grid-cols-2">
                 @foreach($links as $link)
                     <div><a class="flex min-h-11 items-center rounded-lg px-3 font-semibold {{ $isSectionActive($link) ? 'nav-active' : 'nav-idle' }}" @if($isActive($link) && request()->routeIs($link['route'])) aria-current="page" @endif href="{{ $href($link) }}">{{ $link['label'] }}</a>@if($isSectionActive($link) || ($link['children_always_visible'] ?? false))@foreach($link['children'] as $child)<a class="ml-3 flex min-h-11 items-center break-words rounded-lg px-3 text-sm {{ $isActive($child) ? 'nav-active' : 'nav-idle' }}" @if($isActive($child)) aria-current="page" @endif href="{{ $href($child) }}">{{ $linkLabel($child) }}</a>@endforeach @endif</div>
                 @endforeach
             </nav></details>
         </header>
-        <main id="main-content" tabindex="-1" class="mx-auto max-w-7xl px-4 pb-28 pt-6 sm:px-6 lg:px-10 lg:pb-10">{{ $slot }}</main>
+        <main id="main-content" tabindex="-1" class="mx-auto max-w-7xl px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-6 sm:px-6 lg:px-10 lg:pb-10">{{ $slot }}</main>
     </div>
 </div>
 @if($area!=='admin')
     <nav aria-label="Navigazione mobile" class="fixed inset-x-0 bottom-0 z-30 grid {{ count($links)===5?'grid-cols-5':'grid-cols-4' }} gap-1 border-t border-line bg-surface px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:hidden">
-        @foreach($links as $link)<a href="{{ $href($link) }}" class="flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-center text-[10px] font-medium {{ $isSectionActive($link)?'bg-brand-50 text-brand-700':'text-muted hover:bg-raised' }}" @if($isActive($link) && request()->routeIs($link['route'])) aria-current="page" @endif><x-icon :name="$link['icon']" /><span class="max-w-full break-words">{{ $link['label'] }}</span></a>@endforeach
+        @foreach($links as $link)<a href="{{ $href($link) }}" class="flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-center text-xs leading-tight font-medium {{ $isSectionActive($link)?'bg-brand-50 text-brand-700':'text-muted hover:bg-raised' }}" @if($isActive($link) && request()->routeIs($link['route'])) aria-current="page" @endif><x-icon :name="$link['icon']" /><span class="max-w-full break-words">{{ $link['route'] === 'marketplace.index' ? 'Catalogo' : $link['label'] }}</span></a>@endforeach
     </nav>
 @endif
 <x-toast /></body></html>

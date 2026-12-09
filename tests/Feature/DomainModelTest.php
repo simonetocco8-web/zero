@@ -89,10 +89,11 @@ class DomainModelTest extends TestCase
         $free = Plan::where('code', 'free')->sole();
         $pro = Plan::where('code', 'pro')->sole();
         $this->assertSame(0, $free->monthly_price_cents);
-        $this->assertSame(5, $free->max_items);
-        $this->assertSame(1000000, $free->max_inventory_value_cents);
-        $this->assertFalse($free->exchange_available);
-        $this->assertSame(200, $free->commission_basis_points);
+        $this->assertNull($free->max_items);
+        $this->assertNull($free->max_inventory_value_cents);
+        $this->assertTrue($free->exchange_available);
+        $this->assertSame(500, $free->commission_basis_points);
+        $this->assertFalse($pro->is_active);
         $this->assertSame(6900, $pro->monthly_price_cents);
         $this->assertSame(49900, $pro->annual_price_cents);
         $this->assertNull($pro->max_items);
@@ -102,6 +103,50 @@ class DomainModelTest extends TestCase
         $pro->update(['monthly_price_cents' => 7500]);
         $this->seed(PlanSeeder::class);
         $this->assertSame(7500, $pro->fresh()->monthly_price_cents);
+    }
+
+    public function test_paid_plan_transition_keeps_existing_subscription_history(): void
+    {
+        $this->seed(PlanSeeder::class);
+        $pro = Plan::where('code', 'pro')->sole();
+        $pro->update(['is_active' => true]);
+        $free = Plan::where('code', 'free')->sole();
+        $free->update(['max_items' => 5, 'exchange_available' => false, 'commission_basis_points' => 200]);
+        $subscription = Subscription::factory()->active()->create(['plan_id' => $pro->id, 'price_cents' => 6900]);
+        $custom = Plan::factory()->create(['code' => 'custom', 'monthly_price_cents' => 1234, 'is_active' => true]);
+        $migration = require database_path('migrations/2026_12_08_000001_retire_paid_plans.php');
+        $migration->up();
+        $after = Plan::orderBy('id')->get()->toArray();
+        $migration->up();
+
+        $this->assertSame($after, Plan::orderBy('id')->get()->toArray());
+        $this->assertFalse($custom->fresh()->is_active);
+        $this->assertSame(1234, $custom->fresh()->monthly_price_cents);
+
+        $this->assertSame('free', Plan::where('is_active', true)->sole()->code);
+        $this->assertNull($free->fresh()->max_items);
+        $this->assertTrue($free->fresh()->exchange_available);
+        $this->assertSame(500, $free->fresh()->commission_basis_points);
+        $this->assertSame($pro->id, $subscription->fresh()->plan_id);
+        $this->assertSame(6900, $subscription->fresh()->price_cents);
+    }
+
+    public function test_paid_plan_transition_without_free_fails_before_disabling_any_plan(): void
+    {
+        $free = Plan::where('code', 'free')->sole();
+        $free->update(['code' => 'formerly-free']);
+        $custom = Plan::factory()->create(['code' => 'custom', 'is_active' => true]);
+        $before = $custom->getAttributes();
+
+        try {
+            (require database_path('migrations/2026_12_08_000001_retire_paid_plans.php'))->up();
+            $this->fail('The update should stop when Free is missing.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('exactly one plan with code free', $exception->getMessage());
+        }
+
+        $this->assertEquals($before, $custom->fresh()->getAttributes());
+        $this->assertTrue($free->fresh()->is_active);
     }
 
     public function test_money_and_quantity_arithmetic_is_exact_and_rounds_half_up(): void
